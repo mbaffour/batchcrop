@@ -218,6 +218,34 @@ html, body {
 }
 .ic-rm:hover { background: rgba(220,38,38,.12); border-color: rgba(220,38,38,.35); color: #ef4444; }
 
+/* ── BORDER PANEL ── */
+.brd-panel { padding: 8px; border-top: 1px solid var(--b1); flex-shrink: 0; background: var(--s1); }
+.brd-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 0; }
+.brd-controls { margin-top: 8px; display: flex; flex-direction: column; gap: 7px; }
+.brd-row { display: flex; align-items: center; gap: 7px; }
+.brd-lbl { font-size: 9px; color: var(--muted); letter-spacing: .06em; text-transform: uppercase; font-weight: 600; min-width: 38px; }
+/* toggle switch */
+.tog { position: relative; display: inline-flex; align-items: center; cursor: pointer; }
+.tog input { opacity: 0; width: 0; height: 0; position: absolute; }
+.tog-track {
+  width: 30px; height: 16px; background: var(--b2); border-radius: 8px;
+  transition: background .15s; position: relative;
+}
+.tog-track::after {
+  content: ''; position: absolute; top: 2px; left: 2px;
+  width: 12px; height: 12px; border-radius: 50%; background: var(--muted);
+  transition: transform .15s, background .15s;
+}
+.tog input:checked + .tog-track { background: var(--accent); }
+.tog input:checked + .tog-track::after { transform: translateX(14px); background: #fff; }
+/* color swatch */
+.brd-color-wrap { position: relative; width: 28px; height: 24px; border-radius: 4px; overflow: hidden; border: 1px solid var(--b2); flex-shrink: 0; }
+.brd-color-wrap input[type=color] { position: absolute; inset: -4px; width: calc(100% + 8px); height: calc(100% + 8px); border: none; padding: 0; cursor: pointer; opacity: 1; }
+.brd-hex { flex: 1; padding: 3px 6px; border: 1px solid var(--b1); border-radius: 4px; background: var(--s2); font-family: var(--font); font-size: 10px; color: var(--text); outline: none; min-width: 0; }
+.brd-hex:focus { border-color: var(--accent); }
+/* width slider — reuse q-sl styles but small label */
+.brd-wval { font-size: 10px; color: var(--accent); font-weight: 600; min-width: 26px; text-align: right; }
+
 /* ── EXPORT PANEL ── */
 .exp-panel { padding: 8px; border-top: 1px solid var(--b1); flex-shrink: 0; background: var(--bg); }
 .fmt-row { display: flex; gap: 3px; margin-bottom: 7px; }
@@ -340,12 +368,46 @@ html, body {
       </label>
     </div>
     <div id="tList"></div>
+
+    <!-- BORDER PANEL -->
+    <div class="brd-panel">
+      <div class="brd-head">
+        <div class="s-lbl" style="margin:0">Border</div>
+        <label class="tog" title="Enable border on export">
+          <input type="checkbox" id="brdOn">
+          <span class="tog-track"></span>
+        </label>
+      </div>
+      <div class="brd-controls" id="brdControls" style="display:none">
+        <div class="brd-row">
+          <span class="brd-lbl">Width</span>
+          <input class="q-sl" type="range" id="brdW" min="1" max="40" value="6" style="--v:15%">
+          <span class="brd-wval" id="brdWVal">6px</span>
+        </div>
+        <div class="brd-row">
+          <span class="brd-lbl">Color</span>
+          <div class="brd-color-wrap"><input type="color" id="brdColor" value="#ffffff"></div>
+          <input class="brd-hex" type="text" id="brdHex" value="#ffffff" maxlength="7" spellcheck="false">
+        </div>
+        <div class="brd-row">
+          <span class="brd-lbl">Style</span>
+          <div class="pills" style="flex:1;font-size:10px">
+            <button class="pill on" data-bs="solid">Solid</button>
+            <button class="pill" data-bs="dashed">Dash</button>
+            <button class="pill" data-bs="dotted">Dot</button>
+            <button class="pill" data-bs="glow">Glow</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div class="exp-panel">
       <div class="s-lbl">Export</div>
       <div class="fmt-row">
         <button class="fmt-btn on" data-f="png">PNG</button>
         <button class="fmt-btn" data-f="jpeg">JPEG</button>
         <button class="fmt-btn" data-f="webp">WebP</button>
+        <button class="fmt-btn" data-f="svg">SVG</button>
       </div>
       <div class="q-row" id="qRow">
         <span class="q-lbl">Quality</span>
@@ -380,6 +442,7 @@ const S = {
   imgs:    [],        // { el, name, label, pos:{x,y}|null }
   active:  -1,
   crop:    null,      // { w, h } in image-space pixels
+  border:  { on: false, w: 6, color: '#ffffff', style: 'solid' },
   shape:   'rect',
   fmt:     'png',
   q:       0.92,
@@ -633,7 +696,7 @@ function drawPreview() {
   ctx.drawImage(img.el, -img.pos.x, -img.pos.y, img.el.naturalWidth, img.el.naturalHeight);
   ctx.restore();
 
-  // shape border
+  // shape outline (thin accent)
   ctx.save();
   ctx.translate(px, py);
   ctx.scale(scale, scale);
@@ -641,6 +704,15 @@ function drawPreview() {
   ctx.strokeStyle = ac; ctx.lineWidth = 1.5 / scale;
   ctx.stroke();
   ctx.restore();
+
+  // user border (if enabled)
+  if (S.border.on && S.border.w > 0) {
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.scale(scale, scale);
+    applyBorder(ctx, w, h);
+    ctx.restore();
+  }
 
   ctx.restore();
 }
@@ -900,7 +972,35 @@ document.querySelectorAll('.fmt-btn').forEach(b => {
   b.addEventListener('click', () => {
     document.querySelectorAll('.fmt-btn').forEach(x => x.classList.remove('on'));
     b.classList.add('on'); S.fmt = b.dataset.f;
-    document.getElementById('qRow').classList.toggle('show', S.fmt !== 'png');
+    document.getElementById('qRow').classList.toggle('show', S.fmt !== 'png' && S.fmt !== 'svg');
+  });
+});
+
+// ── BORDER CONTROLS ─────────────────────────────────────────────────────────
+document.getElementById('brdOn').addEventListener('change', function () {
+  S.border.on = this.checked;
+  document.getElementById('brdControls').style.display = this.checked ? 'flex' : 'none';
+});
+document.getElementById('brdW').addEventListener('input', function () {
+  S.border.w = parseInt(this.value);
+  document.getElementById('brdWVal').textContent = this.value + 'px';
+  const pct = Math.round((this.value - 1) / 39 * 100) + '%';
+  this.style.setProperty('--v', pct);
+});
+document.getElementById('brdColor').addEventListener('input', function () {
+  S.border.color = this.value;
+  document.getElementById('brdHex').value = this.value;
+});
+document.getElementById('brdHex').addEventListener('input', function () {
+  if (/^#[0-9a-fA-F]{6}$/.test(this.value)) {
+    S.border.color = this.value;
+    document.getElementById('brdColor').value = this.value;
+  }
+});
+document.querySelectorAll('.pill[data-bs]').forEach(b => {
+  b.addEventListener('click', () => {
+    document.querySelectorAll('.pill[data-bs]').forEach(x => x.classList.remove('on'));
+    b.classList.add('on'); S.border.style = b.dataset.bs;
   });
 });
 
@@ -942,42 +1042,111 @@ function onDragOver(e) { e.preventDefault(); document.getElementById('dropOv').s
 function onDragLeave(e) { document.getElementById('dropOv').style.display = 'none'; }
 function onDrop(e) { e.preventDefault(); document.getElementById('dropOv').style.display = 'none'; addFiles(e.dataTransfer.files); }
 
+// ── BORDER DRAW (shared canvas helper) ─────────────────────────────────────
+function applyBorder(cx, w, h) {
+  const b = S.border;
+  if (!b.on || !b.w) return;
+  cx.save();
+  shapePath(cx, 0, 0, w, h, S.shape); cx.clip();   // clip so stroke stays inside
+  shapePath(cx, 0, 0, w, h, S.shape);
+  cx.strokeStyle = b.color;
+  if (b.style === 'glow') {
+    cx.lineWidth   = b.w;
+    cx.shadowBlur  = b.w * 5;
+    cx.shadowColor = b.color;
+  } else {
+    cx.lineWidth = b.w * 2;   // doubled; outer half is clipped → only inner shows
+    if (b.style === 'dashed') cx.setLineDash([b.w * 4, b.w * 2]);
+    if (b.style === 'dotted') cx.setLineDash([b.w * 0.5, b.w * 2]);
+  }
+  cx.stroke();
+  cx.restore();
+}
+
+// ── SVG HELPERS ─────────────────────────────────────────────────────────────
+function svgShape(w, h, shape) {
+  const r = Math.max(4, Math.min(w, h) * 0.15);
+  switch (shape) {
+    case 'rounded':  return `<rect x="0" y="0" width="${w}" height="${h}" rx="${r}" ry="${r}"/>`;
+    case 'ellipse':  return `<ellipse cx="${w/2}" cy="${h/2}" rx="${w/2}" ry="${h/2}"/>`;
+    case 'triangle': return `<polygon points="${w/2},0 ${w},${h} 0,${h}"/>`;
+    case 'diamond':  return `<polygon points="${w/2},0 ${w},${h/2} ${w/2},${h} 0,${h/2}"/>`;
+    default:         return `<rect x="0" y="0" width="${w}" height="${h}"/>`;
+  }
+}
+
+function buildSVG(img) {
+  const { w, h } = S.crop;
+  const b = S.border;
+  const shape  = svgShape(w, h, S.shape);
+  const dataUrl = img.el.src;
+
+  let glowFilter = '', borderEl = '';
+  if (b.on && b.w > 0) {
+    const bw  = b.style === 'glow' ? b.w : b.w * 2;
+    const da  = b.style === 'dashed' ? `stroke-dasharray="${b.w * 4} ${b.w * 2}"` :
+                b.style === 'dotted' ? `stroke-dasharray="${b.w * 0.5} ${b.w * 2}"` : '';
+    const flt = b.style === 'glow'   ? `filter="url(#glow)"` : '';
+    if (b.style === 'glow')
+      glowFilter = `<filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+        <feGaussianBlur in="SourceGraphic" stdDeviation="${b.w * 2.5}"/>
+      </filter>`;
+    // Clip border stroke to inside shape
+    borderEl = `<g clip-path="url(#crop)">${shape.replace('/>', ` fill="none" stroke="${b.color}" stroke-width="${bw}" ${da} ${flt}/>`)}</g>`;
+  }
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
+  <defs>
+    <clipPath id="crop">${shape}</clipPath>
+    ${glowFilter}
+  </defs>
+  <image href="${dataUrl}" x="${-img.pos.x}" y="${-img.pos.y}"
+         width="${img.el.naturalWidth}" height="${img.el.naturalHeight}"
+         clip-path="url(#crop)" preserveAspectRatio="none"/>
+  ${borderEl}
+</svg>`;
+}
+
 // ── CROP CANVAS (shared by single + ZIP export) ─────────────────────────────
 function cropCanvas(img) {
   const { w, h } = S.crop;
   const c  = document.createElement('canvas'); c.width = w; c.height = h;
   const cx = c.getContext('2d');
-  cx.imageSmoothingEnabled = true;
-  cx.imageSmoothingQuality = 'high';
-  if (S.shape !== 'rect') {
-    cx.save();
-    shapePath(cx, 0, 0, w, h, S.shape);
-    cx.clip();
-  }
+  cx.imageSmoothingEnabled = true; cx.imageSmoothingQuality = 'high';
+  cx.save(); shapePath(cx, 0, 0, w, h, S.shape); cx.clip();
   cx.drawImage(img.el, -img.pos.x, -img.pos.y, img.el.naturalWidth, img.el.naturalHeight);
-  if (S.shape !== 'rect') cx.restore();
+  cx.restore();
+  applyBorder(cx, w, h);
   return c;
 }
 
 function getFilename(img, i, prefix) {
   const safe = (img.label || `image_${i + 1}`).replace(/[^a-zA-Z0-9_\-]/g, '_');
-  const ext  = { png: 'png', jpeg: 'jpg', webp: 'webp' }[S.fmt];
+  const ext  = { png: 'png', jpeg: 'jpg', webp: 'webp', svg: 'svg' }[S.fmt];
   return (prefix ? prefix + '_' : '') + safe + '.' + ext;
 }
 
 // ── SINGLE IMAGE EXPORT ─────────────────────────────────────────────────────
 function exportSingle(img, i) {
   if (!img.pos || !S.crop) return;
-  const c    = cropCanvas(img);
+  const prefix = document.getElementById('preIn').value.trim();
+  const fname  = getFilename(img, i, prefix);
+  if (S.fmt === 'svg') {
+    const blob = new Blob([buildSVG(img)], { type: 'image/svg+xml' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = fname;
+    a.click(); URL.revokeObjectURL(a.href);
+    toast(`↓ ${fname}`); return;
+  }
   const mime = { png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp' }[S.fmt];
   const q    = S.fmt === 'png' ? undefined : S.q;
-  const prefix = document.getElementById('preIn').value.trim();
-  c.toBlob(blob => {
+  cropCanvas(img).toBlob(blob => {
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = getFilename(img, i, prefix);
+    a.href = URL.createObjectURL(blob); a.download = fname;
     a.click(); URL.revokeObjectURL(a.href);
-    toast(`↓ ${a.download}`);
+    toast(`↓ ${fname}`);
   }, mime, q);
 }
 
@@ -987,16 +1156,20 @@ async function doExport() {
   const btn = document.getElementById('expBtn');
   btn.innerHTML = '<span>Exporting…</span>'; btn.disabled = true;
   const zip    = new JSZip();
-  const mime   = { png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp' }[S.fmt];
-  const q      = S.fmt === 'png' ? undefined : S.q;
   const prefix = document.getElementById('preIn').value.trim();
   let count = 0;
 
   for (let i = 0; i < S.imgs.length; i++) {
     const img = S.imgs[i]; if (!img.pos) continue;
-    const c   = cropCanvas(img);
-    const b64 = c.toDataURL(mime, q).split(',')[1];
-    zip.file(getFilename(img, i, prefix), b64, { base64: true });
+    const fname = getFilename(img, i, prefix);
+    if (S.fmt === 'svg') {
+      zip.file(fname, buildSVG(img));
+    } else {
+      const mime = { png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp' }[S.fmt];
+      const q    = S.fmt === 'png' ? undefined : S.q;
+      const b64  = cropCanvas(img).toDataURL(mime, q).split(',')[1];
+      zip.file(fname, b64, { base64: true });
+    }
     count++;
   }
 
