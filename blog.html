@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Why Every Visual Workflow Needs a Batch Cropper — BatchCrop</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg:     #0d0d0b;
+  --s1:     #161614;
+  --s2:     #1e1e1b;
+  --b1:     #2a2a26;
+  --b2:     #3d3d38;
+  --text:   #f2ede4;
+  --muted:  #8a8680;
+  --faint:  #4a4a46;
+  --accent: #e85d3d;
+  --adim:   rgba(232,93,61,.1);
+  --green:  #4ade80;
+  --font:   'JetBrains Mono', monospace;
+}
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; }
+body {
+  background: var(--bg); color: var(--text);
+  font-family: var(--font); font-size: 14px; line-height: 1.75;
+}
+
+/* NAV */
+nav {
+  position: sticky; top: 0; z-index: 50;
+  background: rgba(13,13,11,.95); border-bottom: 1px solid var(--b1);
+  backdrop-filter: blur(10px);
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 32px; height: 52px;
+}
+.nav-brand {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 13px; font-weight: 600; letter-spacing: .06em;
+  text-transform: uppercase; text-decoration: none; color: var(--text);
+}
+.nav-icon {
+  width: 26px; height: 26px; background: var(--accent); border-radius: 5px;
+  display: flex; align-items: center; justify-content: center; font-size: 13px;
+}
+.nav-brand span { color: var(--accent); }
+.nav-link {
+  padding: 5px 12px; border: 1px solid var(--accent); border-radius: 5px;
+  background: var(--adim); color: var(--accent); text-decoration: none;
+  font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
+  transition: all .12s;
+}
+.nav-link:hover { background: var(--accent); color: #fff; }
+
+/* HERO */
+.hero {
+  max-width: 760px; margin: 0 auto; padding: 80px 32px 60px;
+  border-bottom: 1px solid var(--b1);
+}
+.tag {
+  display: inline-block; padding: 3px 10px;
+  border: 1px solid var(--accent); border-radius: 20px;
+  font-size: 10px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase;
+  color: var(--accent); background: var(--adim); margin-bottom: 20px;
+}
+h1 {
+  font-size: clamp(22px, 4vw, 34px); font-weight: 600; line-height: 1.25;
+  letter-spacing: -.01em; margin-bottom: 20px; color: var(--text);
+}
+h1 span { color: var(--accent); }
+.hero-meta {
+  display: flex; align-items: center; gap: 16px;
+  font-size: 11px; color: var(--faint); letter-spacing: .04em; text-transform: uppercase;
+  margin-bottom: 28px;
+}
+.hero-meta span { display: flex; align-items: center; gap: 5px; }
+.hero-lead {
+  font-size: 15px; color: var(--muted); line-height: 1.8;
+}
+
+/* ARTICLE */
+article {
+  max-width: 760px; margin: 0 auto; padding: 56px 32px 100px;
+}
+h2 {
+  font-size: 18px; font-weight: 600; letter-spacing: .02em;
+  color: var(--text); margin: 52px 0 18px;
+  display: flex; align-items: center; gap: 10px;
+}
+h2::before {
+  content: ''; display: block; width: 3px; height: 18px;
+  background: var(--accent); border-radius: 2px; flex-shrink: 0;
+}
+h3 {
+  font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
+  color: var(--accent); margin: 32px 0 10px;
+}
+p { color: var(--muted); margin-bottom: 18px; }
+p strong { color: var(--text); font-weight: 600; }
+p a { color: var(--accent); text-decoration: none; border-bottom: 1px solid var(--adim); transition: border-color .12s; }
+p a:hover { border-color: var(--accent); }
+
+.callout {
+  background: var(--s1); border: 1px solid var(--b1); border-left: 3px solid var(--accent);
+  border-radius: 8px; padding: 18px 22px; margin: 28px 0;
+}
+.callout p { margin: 0; font-size: 13px; }
+.callout p strong { color: var(--accent); }
+
+.feature-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px; margin: 24px 0;
+}
+.feature-card {
+  background: var(--s1); border: 1px solid var(--b1); border-radius: 8px;
+  padding: 16px 18px;
+}
+.feature-card .fc-icon {
+  font-size: 20px; margin-bottom: 8px; display: block;
+}
+.feature-card .fc-title {
+  font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
+  color: var(--text); margin-bottom: 6px;
+}
+.feature-card .fc-desc {
+  font-size: 11px; color: var(--faint); line-height: 1.6; margin: 0;
+}
+
+.shape-row {
+  display: flex; gap: 10px; flex-wrap: wrap; margin: 20px 0;
+}
+.shape-pill {
+  padding: 6px 14px; border: 1px solid var(--b2); border-radius: 6px;
+  background: var(--s2); font-size: 11px; font-weight: 600;
+  letter-spacing: .05em; text-transform: uppercase; color: var(--muted);
+}
+.shape-pill.active { border-color: var(--accent); color: var(--accent); background: var(--adim); }
+
+.kbd {
+  display: inline-block; padding: 1px 6px; border: 1px solid var(--b2);
+  border-radius: 4px; background: var(--s2); font-size: 10px;
+  color: var(--muted); font-family: var(--font);
+}
+
+.steps {
+  counter-reset: step; list-style: none; margin: 20px 0;
+}
+.steps li {
+  counter-increment: step; display: flex; gap: 14px; margin-bottom: 14px;
+  align-items: flex-start;
+}
+.steps li::before {
+  content: counter(step); display: flex; align-items: center; justify-content: center;
+  width: 22px; height: 22px; border-radius: 50%; background: var(--accent);
+  color: #fff; font-size: 10px; font-weight: 700; flex-shrink: 0; margin-top: 2px;
+}
+.steps li span { color: var(--muted); font-size: 13px; line-height: 1.7; }
+.steps li span strong { color: var(--text); }
+
+.tech-list {
+  display: flex; flex-direction: column; gap: 8px; margin: 16px 0;
+}
+.tech-item {
+  display: flex; align-items: baseline; gap: 10px;
+  padding: 10px 14px; background: var(--s1); border: 1px solid var(--b1); border-radius: 6px;
+}
+.tech-item .ti-name { font-size: 11px; font-weight: 600; color: var(--text); min-width: 140px; letter-spacing: .04em; }
+.tech-item .ti-desc { font-size: 11px; color: var(--faint); }
+
+.cta-box {
+  background: var(--s1); border: 1px solid var(--b1); border-radius: 12px;
+  padding: 36px 32px; text-align: center; margin-top: 60px;
+}
+.cta-box h2 { justify-content: center; margin-top: 0; }
+.cta-box h2::before { display: none; }
+.cta-box p { max-width: 480px; margin: 0 auto 24px; }
+.cta-btn {
+  display: inline-block; padding: 11px 28px;
+  background: var(--accent); color: #fff; text-decoration: none;
+  border-radius: 6px; font-size: 12px; font-weight: 700;
+  letter-spacing: .06em; text-transform: uppercase; transition: background .12s;
+}
+.cta-btn:hover { background: #f06b4a; }
+
+footer {
+  border-top: 1px solid var(--b1); padding: 24px 32px;
+  text-align: center; font-size: 11px; color: var(--faint); letter-spacing: .04em;
+}
+footer a { color: var(--muted); text-decoration: none; }
+footer a:hover { color: var(--text); }
+</style>
+</head>
+<body>
+
+<nav>
+  <a class="nav-brand" href="index.html">
+    <div class="nav-icon">✂</div>
+    <div>Batch<span>Crop</span></div>
+  </a>
+  <a class="nav-link" href="index.html">Open the App →</a>
+</nav>
+
+<div class="hero">
+  <div class="tag">Blog Post</div>
+  <h1>Why Every Visual Workflow Needs a <span>Batch Cropper</span></h1>
+  <div class="hero-meta">
+    <span>✦ Tool Spotlight</span>
+    <span>· 6 min read</span>
+    <span>· BatchCrop v1.0</span>
+  </div>
+  <p class="hero-lead">
+    You have 40 product images. They all need to be cropped to the same region.
+    You open Photoshop, crop the first one, and the arithmetic sets in —
+    39 more, same action, different file. There has to be a better way. There is.
+  </p>
+</div>
+
+<article>
+
+  <h2>The Problem With One-at-a-Time</h2>
+
+  <p>
+    The vast majority of image cropping tools — desktop apps, browser tools, phone editors —
+    are designed around a single image at a time. You open, you crop, you save, you close.
+    You open the next one.
+  </p>
+
+  <p>
+    This works fine when you have two images. It stops working when you have twenty.
+    And it becomes a genuine productivity tax at scale — product catalogues,
+    batch photo sessions, design asset exports, scientific plate imaging,
+    e-commerce listings, social media content pipelines.
+  </p>
+
+  <div class="callout">
+    <p><strong>The math is unforgiving.</strong> If each manual crop takes 30 seconds —
+    open, position, confirm, export, close — then 50 images costs you 25 minutes of
+    pure mechanical repetition. Every single time you run that pipeline.</p>
+  </div>
+
+  <p>
+    The solution isn't a smarter hand. It's removing the hand from the loop entirely.
+    Define the crop once. Apply it everywhere. That's what BatchCrop does.
+  </p>
+
+  <h2>What BatchCrop Actually Is</h2>
+
+  <p>
+    BatchCrop is a <strong>single HTML file</strong> — no install, no account, no upload.
+    Open it in any modern browser and your images never leave your machine.
+    It runs entirely on the Canvas 2D API, processes everything in-memory,
+    and exports at full native resolution.
+  </p>
+
+  <p>
+    The core workflow is deliberately simple:
+  </p>
+
+  <ol class="steps">
+    <li><span><strong>Drop your images</strong> — drag a folder or batch of files onto the canvas. All formats the browser understands: PNG, JPEG, WebP, AVIF, GIF.</span></li>
+    <li><span><strong>Define the crop</strong> — drag on the canvas to draw the region, or type exact pixel dimensions and click Apply. The marching-ants outline shows you exactly what will be captured.</span></li>
+    <li><span><strong>Position per image</strong> — each image gets its own crop placement. Drag to reposition, grab corners to resize, use arrow keys for pixel-perfect nudging.</span></li>
+    <li><span><strong>Export</strong> — download a single image with one click, or batch-export everything as a ZIP in PNG, JPEG, or WebP at the quality you set.</span></li>
+  </ol>
+
+  <h2>Five Shapes, One Tool</h2>
+
+  <p>
+    Most batch croppers only support rectangles. But real workflows don't.
+    Profile photos need circles. Badge art needs rounded corners.
+    Diagrams need transparency-masked cutouts.
+  </p>
+
+  <div class="shape-row">
+    <div class="shape-pill active">Rect</div>
+    <div class="shape-pill">Rounded</div>
+    <div class="shape-pill">Ellipse</div>
+    <div class="shape-pill">Triangle</div>
+    <div class="shape-pill">Diamond</div>
+  </div>
+
+  <p>
+    All five shapes use a unified <code>shapePath()</code> function that drives both
+    the canvas preview overlay and the export clip — what you see on screen is
+    byte-for-byte what you get in the file. Non-rectangular exports produce
+    transparent backgrounds in PNG/WebP, so they drop cleanly into any layout.
+  </p>
+
+  <h2>The Features That Change Workflows</h2>
+
+  <div class="feature-grid">
+    <div class="feature-card">
+      <span class="fc-icon">⛓</span>
+      <div class="fc-title">Aspect Ratio Lock</div>
+      <p class="fc-desc">Lock W:H before resizing. Drag any corner and the proportions hold. Essential for fixed-ratio exports like 1:1 or 16:9.</p>
+    </div>
+    <div class="feature-card">
+      <span class="fc-icon">↗</span>
+      <div class="fc-title">Copy to All</div>
+      <p class="fc-desc">Position the crop on one image, then push those exact coordinates to every other image in one click. Each image clamps independently to its own bounds.</p>
+    </div>
+    <div class="feature-card">
+      <span class="fc-icon">👁</span>
+      <div class="fc-title">Live Preview</div>
+      <p class="fc-desc">A real-time preview panel shows the cropped output — with checkered background for transparent shapes — so you see exactly what will export.</p>
+    </div>
+    <div class="feature-card">
+      <span class="fc-icon">↓</span>
+      <div class="fc-title">Single or Batch Export</div>
+      <p class="fc-desc">One button per image for immediate single download. One button for everything. No forced ZIP when you only need one file.</p>
+    </div>
+    <div class="feature-card">
+      <span class="fc-icon">✏</span>
+      <div class="fc-title">Editable Labels</div>
+      <p class="fc-desc">Name each image in-app. Labels become the exported filename — no more renaming after the fact.</p>
+    </div>
+    <div class="feature-card">
+      <span class="fc-icon">⌨</span>
+      <div class="fc-title">Full Keyboard Control</div>
+      <p class="fc-desc">Arrow keys nudge 1 px. Shift+Arrow nudges 10 px. [ and ] cycle images. Escape clears placements. No mouse required once you're in a flow.</p>
+    </div>
+  </div>
+
+  <h2>Quality Without Compromise</h2>
+
+  <p>
+    Many browser-based tools silently degrade images during export.
+    BatchCrop avoids this by drawing the original image element
+    at its <strong>full native resolution</strong> directly to the export canvas —
+    no intermediate scaling, no resampling artifacts.
+  </p>
+
+  <p>
+    For JPEG and WebP, the quality slider gives you direct control over the encoder.
+    For PNG, the output is lossless. The canvas export pipeline uses
+    <code>imageSmoothingQuality: 'high'</code> everywhere, and the ZIP compressor
+    runs at level 1 (fast, structure-only) so it doesn't re-compress
+    already-encoded image data.
+  </p>
+
+  <div class="callout">
+    <p><strong>No upload, no processing server, no privacy tradeoff.</strong>
+    Your files stay on your machine. The entire processing pipeline
+    is your browser's Canvas API — battle-tested, GPU-accelerated, and free.</p>
+  </div>
+
+  <h2>Who This Is For</h2>
+
+  <h3>Product & E-Commerce Teams</h3>
+  <p>
+    Standardizing product images to a fixed crop region is a weekly task for anyone running a catalogue.
+    BatchCrop eliminates the Photoshop action overhead — drop 60 images,
+    set the region once, export in two minutes.
+  </p>
+
+  <h3>Photographers & Retouchers</h3>
+  <p>
+    Contact sheets, batch portrait crops, headshot normalization for directories.
+    The per-image positioning system means you can apply a consistent frame
+    while still adjusting where each face sits within it.
+  </p>
+
+  <h3>UI/UX Designers</h3>
+  <p>
+    Exporting a set of icons, illustrations, or design assets at a consistent
+    crop size is mechanical work that shouldn't require opening Figma or Sketch.
+    Drop the exports, define the bounding box, done.
+  </p>
+
+  <h3>Data & Research Workflows</h3>
+  <p>
+    Scientific imaging, plate photography, microscopy — anywhere you need to
+    extract the same region of interest from a batch of images with
+    precise pixel-level control. The arrow-key nudging and coordinate
+    readout make this practical.
+  </p>
+
+  <h2>The Technical Foundation</h2>
+
+  <p>
+    BatchCrop is intentionally a single HTML file with no build toolchain,
+    no framework, and no runtime dependencies beyond a CDN-hosted JSZip.
+    Here's what powers it:
+  </p>
+
+  <div class="tech-list">
+    <div class="tech-item">
+      <span class="ti-name">Canvas 2D API</span>
+      <span class="ti-desc">Rendering, shape clipping, marching-ants animation, export</span>
+    </div>
+    <div class="tech-item">
+      <span class="ti-name">FileReader API</span>
+      <span class="ti-desc">Local file loading via drag-drop or input — zero network requests</span>
+    </div>
+    <div class="tech-item">
+      <span class="ti-name">canvas.toBlob()</span>
+      <span class="ti-desc">High-fidelity single-image export with quality control</span>
+    </div>
+    <div class="tech-item">
+      <span class="ti-name">ResizeObserver</span>
+      <span class="ti-desc">Canvas reflows cleanly on window resize without state loss</span>
+    </div>
+    <div class="tech-item">
+      <span class="ti-name">JSZip (CDN)</span>
+      <span class="ti-desc">Client-side ZIP generation for batch export — no server involved</span>
+    </div>
+    <div class="tech-item">
+      <span class="ti-name">requestAnimationFrame</span>
+      <span class="ti-desc">60fps marching-ants animation and live preview updates</span>
+    </div>
+  </div>
+
+  <p>
+    The architecture is deliberately minimal. One state object (<code>S</code>),
+    one canvas, one render loop. Adding features means extending the state
+    and adding drawing code — not threading changes through a component tree
+    or managing side effects in a framework.
+  </p>
+
+  <h2>Open Source & Free Forever</h2>
+
+  <p>
+    BatchCrop is MIT licensed and lives on GitHub.
+    It's a single file — fork it, modify it, embed it in your own tools.
+    The only ask is that if you build something useful on top of it,
+    share it back.
+  </p>
+
+  <p>
+    No SaaS subscription. No watermarks. No "export limit reached" modal.
+    Just a tool that does exactly what it says, as many times as you need,
+    for free.
+  </p>
+
+  <div class="cta-box">
+    <h2>Try BatchCrop</h2>
+    <p>Open the app directly in your browser — no install, no account, no upload required.</p>
+    <a class="cta-btn" href="index.html">Open BatchCrop →</a>
+  </div>
+
+</article>
+
+<footer>
+  <p>BatchCrop · MIT License · <a href="https://github.com/mbaffour/batchcrop">GitHub</a></p>
+</footer>
+
+</body>
+</html>
