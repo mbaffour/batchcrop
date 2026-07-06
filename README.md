@@ -37,10 +37,11 @@ BatchCrop lets you define a single crop region and apply it across dozens of ima
 Vanilla HTML, CSS, and JavaScript. No frameworks. No build step. One file.
 
 - Canvas 2D API for rendering and export
-- `FileReader` API for local image loading
-- `canvas.toBlob()` for quality-preserving single exports
-- [JSZip](https://stuk.github.io/jszip/) (CDN) for batch ZIP export
-- JetBrains Mono font via Google Fonts
+- `URL.createObjectURL` for local image loading (no base64 copies in memory)
+- `canvas.toBlob()` for quality-preserving single **and** batch exports
+- [JSZip](https://stuk.github.io/jszip/) **vendored locally** (`lib/jszip.min.js`) for batch ZIP export — no CDN dependency
+- Service worker + web app manifest precache the app so it installs and works fully offline
+- JetBrains Mono font via Google Fonts (falls back to system monospace offline)
 
 ## License
 

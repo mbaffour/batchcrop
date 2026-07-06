@@ -4,6 +4,14 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>BatchCrop</title>
+<meta name="description" content="Fast, offline-first batch image cropping tool that runs entirely in your browser.">
+<meta name="theme-color" content="#e85d3d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="BatchCrop">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
 :root {
@@ -101,8 +109,10 @@ html, body {
   letter-spacing: .04em; text-transform: uppercase; white-space: nowrap;
 }
 .hbtn:hover { border-color: var(--b2); color: var(--text); }
-#resetBtn { margin-right: 12px; }
+#clearAllBtn { margin-right: 12px; }
+#resetBtn { margin-right: 4px; }
 #copyAllBtn { margin-right: 4px; }
+#placeAllBtn { margin-right: 4px; }
 
 /* ── MAIN ── */
 #main { display: flex; height: calc(100vh - 52px); overflow: hidden; }
@@ -339,8 +349,10 @@ html, body {
     </div>
   </div>
   <div class="spacer"></div>
+  <button class="hbtn" id="placeAllBtn" title="Center the current crop on every image">Place All</button>
   <button class="hbtn" id="copyAllBtn" title="Copy active crop position to all images">Copy to All</button>
   <button class="hbtn" id="resetBtn">↺ Reset</button>
+  <button class="hbtn" id="clearAllBtn" title="Remove all images">Clear</button>
 </div>
 
 <div id="main">
@@ -432,8 +444,14 @@ html, body {
 
 <div id="toast"></div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="lib/jszip.min.js"></script>
 <script>
+// ── SERVICE WORKER (offline-first precache) ────────────────────────────────
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  });
+}
 // ── ACCENT COLORS ──────────────────────────────────────────────────────────
 const AC = ['#e85d3d','#0d9488','#d97706','#7c3aed','#16a34a','#db2777','#2563eb','#c2410c'];
 
@@ -955,6 +973,29 @@ document.getElementById('resetBtn').addEventListener('click', () => {
   renderThumbs(); updExp(); toast('All positions cleared');
 });
 
+document.getElementById('placeAllBtn').addEventListener('click', () => {
+  if (!S.crop) { toast('Define a crop size first'); return; }
+  let count = 0;
+  S.imgs.forEach(img => {
+    // center the crop box on each image, clamped to its own bounds
+    img.pos = clpFor(img.el, (img.el.naturalWidth - S.crop.w) / 2, (img.el.naturalHeight - S.crop.h) / 2);
+    count++;
+  });
+  renderThumbs(); updExp();
+  toast(`Crop placed on ${count} image${count !== 1 ? 's' : ''}`);
+});
+
+document.getElementById('clearAllBtn').addEventListener('click', () => {
+  if (!S.imgs.length) return;
+  S.imgs.forEach(img => { if (img.url) URL.revokeObjectURL(img.url); });
+  S.imgs = [];
+  S.active = -1;
+  document.getElementById('empty').style.display = '';
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  renderThumbs(); updExp(); updateFloatSave();
+  toast('All images removed');
+});
+
 document.getElementById('copyAllBtn').addEventListener('click', () => {
   if (S.active < 0 || !S.imgs[S.active].pos) { toast('Position the active image first'); return; }
   if (!S.crop) { toast('Define a crop size first'); return; }
@@ -1016,24 +1057,21 @@ function addFiles(files) {
   let skipped = 0;
   Array.from(files).forEach(f => {
     if (!f.type.startsWith('image/')) { skipped++; return; }
-    const r = new FileReader();
-    r.onerror = () => toast(`Failed to read: ${f.name}`);
-    r.onload = ev => {
-      const img = new Image();
-      img.onerror = () => toast(`Failed to load: ${f.name}`);
-      img.onload = () => {
-        const lbl = f.name.replace(/\.[^.]+$/, '');
-        S.imgs.push({ el: img, name: f.name, label: lbl, pos: null });
-        if (S.active < 0) {
-          S.active = 0;
-          document.getElementById('empty').style.display = 'none';
-          resize();
-        }
-        renderThumbs(); updExp();
-      };
-      img.src = ev.target.result;
+    // Object URL avoids duplicating the whole file as base64 in memory (source + every thumbnail).
+    const url = URL.createObjectURL(f);
+    const img = new Image();
+    img.onerror = () => { toast(`Failed to load: ${f.name}`); URL.revokeObjectURL(url); };
+    img.onload = () => {
+      const lbl = f.name.replace(/\.[^.]+$/, '');
+      S.imgs.push({ el: img, url, name: f.name, label: lbl, pos: null });
+      if (S.active < 0) {
+        S.active = 0;
+        document.getElementById('empty').style.display = 'none';
+        resize();
+      }
+      renderThumbs(); updExp();
     };
-    r.readAsDataURL(f);
+    img.src = url;
   });
   if (skipped > 0) setTimeout(() => toast(`Skipped ${skipped} non-image file${skipped !== 1 ? 's' : ''}`), 300);
 }
@@ -1075,11 +1113,22 @@ function svgShape(w, h, shape) {
   }
 }
 
+// Source images are backed by blob: URLs (session-scoped), which do not resolve when an
+// exported SVG is opened elsewhere. Embed a self-contained data: URL instead, cached per image.
+function imgDataURL(img) {
+  if (img._dataURL) return img._dataURL;
+  const c = document.createElement('canvas');
+  c.width = img.el.naturalWidth; c.height = img.el.naturalHeight;
+  c.getContext('2d').drawImage(img.el, 0, 0);
+  img._dataURL = c.toDataURL('image/png');
+  return img._dataURL;
+}
+
 function buildSVG(img) {
   const { w, h } = S.crop;
   const b = S.border;
   const shape  = svgShape(w, h, S.shape);
-  const dataUrl = img.el.src;
+  const dataUrl = imgDataURL(img);
 
   let glowFilter = '', borderEl = '';
   if (b.on && b.w > 0) {
@@ -1157,8 +1206,9 @@ async function doExport() {
   btn.innerHTML = '<span>Exporting…</span>'; btn.disabled = true;
   const zip    = new JSZip();
   const prefix = document.getElementById('preIn').value.trim();
-  let count = 0;
 
+  // Encode each crop off the main thread via canvas.toBlob (async), then zip in parallel.
+  const jobs = [];
   for (let i = 0; i < S.imgs.length; i++) {
     const img = S.imgs[i]; if (!img.pos) continue;
     const fname = getFilename(img, i, prefix);
@@ -1167,11 +1217,13 @@ async function doExport() {
     } else {
       const mime = { png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp' }[S.fmt];
       const q    = S.fmt === 'png' ? undefined : S.q;
-      const b64  = cropCanvas(img).toDataURL(mime, q).split(',')[1];
-      zip.file(fname, b64, { base64: true });
+      jobs.push(new Promise(resolve => {
+        cropCanvas(img).toBlob(b => { zip.file(fname, b); resolve(); }, mime, q);
+      }));
     }
-    count++;
   }
+  await Promise.all(jobs);
+  const count = S.imgs.filter(im => im.pos).length;
 
   const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 1 } });
   const a = document.createElement('a');
@@ -1256,6 +1308,7 @@ function renderThumbs() {
     const rm = document.createElement('button'); rm.className = 'ic-rm'; rm.innerHTML = '&times;';
     rm.onclick = e => {
       e.stopPropagation();
+      if (img.url) URL.revokeObjectURL(img.url);   // free the object URL backing this image
       S.imgs.splice(i, 1);
       if (S.active >= S.imgs.length) S.active = S.imgs.length - 1;
       if (!S.imgs.length) {

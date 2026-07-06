@@ -380,7 +380,7 @@ footer a:hover { color: var(--text); }
 
   <p>
     BatchCrop is intentionally a single HTML file with no build toolchain,
-    no framework, and no runtime dependencies beyond a CDN-hosted JSZip.
+    no framework, and no runtime dependencies beyond a locally vendored JSZip.
     Here's what powers it:
   </p>
 
@@ -390,8 +390,8 @@ footer a:hover { color: var(--text); }
       <span class="ti-desc">Rendering, shape clipping, marching-ants animation, export</span>
     </div>
     <div class="tech-item">
-      <span class="ti-name">FileReader API</span>
-      <span class="ti-desc">Local file loading via drag-drop or input — zero network requests</span>
+      <span class="ti-name">Object URLs</span>
+      <span class="ti-desc">Local file loading via drag-drop or input — zero network requests, no base64 copies</span>
     </div>
     <div class="tech-item">
       <span class="ti-name">canvas.toBlob()</span>
@@ -402,8 +402,8 @@ footer a:hover { color: var(--text); }
       <span class="ti-desc">Canvas reflows cleanly on window resize without state loss</span>
     </div>
     <div class="tech-item">
-      <span class="ti-name">JSZip (CDN)</span>
-      <span class="ti-desc">Client-side ZIP generation for batch export — no server involved</span>
+      <span class="ti-name">JSZip (vendored)</span>
+      <span class="ti-desc">Client-side ZIP generation for batch export — bundled locally, works offline</span>
     </div>
     <div class="tech-item">
       <span class="ti-name">requestAnimationFrame</span>
