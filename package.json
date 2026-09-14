@@ -1,0 +1,9 @@
+{
+  "name": "batchcrop",
+  "private": true,
+  "version": "1.1.0",
+  "description": "Offline batch image cropper — plain HTML/CSS/JS, no build step, no dependencies beyond the vendored JSZip.",
+  "scripts": {
+    "test": "node --test"
+  }
+}
