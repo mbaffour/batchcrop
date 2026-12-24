@@ -566,17 +566,20 @@ function badge(text, x, y, color) {
 }
 
 // ── RESIZE ─────────────────────────────────────────────────────────────────
-function resize() {
-  // Backing store in device pixels, drawing in CSS pixels (sharp on Retina).
-  const dpr = window.devicePixelRatio || 1;
-  cv.width = Math.round(wrap.clientWidth * dpr); cv.height = Math.round(wrap.clientHeight * dpr);
-  redraw();
+// Backing store in device pixels, drawing in CSS pixels (sharp on Retina). redraw() calls this,
+// because the pixel ratio can change with no change of size, as between two screens (BC-V1-01).
+let drawnDpr = 0;
+function fitCanvas(dpr) {
+  const w = Math.round(wrap.clientWidth * dpr), h = Math.round(wrap.clientHeight * dpr);
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  drawnDpr = dpr;
 }
-new ResizeObserver(resize).observe(wrap);
+new ResizeObserver(() => redraw()).observe(wrap);
 
 // ── DRAW ───────────────────────────────────────────────────────────────────
 function redraw() {
   const dpr = window.devicePixelRatio || 1;
+  fitCanvas(dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, cv.clientWidth, cv.clientHeight);
   if (S.active < 0) return;
@@ -793,7 +796,7 @@ function roundRect(c, x, y, w, h, r) {
   if (S.active >= 0 && (S.drawing || S.drag || S.resizing)) {
     S.dash += 0.2;
     redraw();
-  }
+  } else if ((window.devicePixelRatio || 1) !== drawnDpr) redraw();   // moved to another screen
   requestAnimationFrame(loop);
 })();
 
@@ -1209,7 +1212,7 @@ function addFiles(files) {
       if (S.active < 0) {
         S.active = 0;
         document.getElementById('empty').style.display = 'none';
-        resize();
+        redraw();
       }
       renderThumbs(); updExp();
       if (!warned16 && await is16BitPng(f)) {
@@ -1579,7 +1582,7 @@ if (!document.createElement('canvas').toDataURL('image/webp').startsWith('data:i
   b.disabled = true; b.style.opacity = '.35';
   b.title = 'This browser cannot write WebP files';
 }
-resize(); updExp();
+redraw(); updExp();
 </script>
 </body>
 </html>
