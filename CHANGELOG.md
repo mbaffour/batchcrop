@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.1 — 2026-12-24
+
+Fixes found on review of 1.2.0, before it was released.
+
+- Numbers change: with the aspect lock on, dragging a corner keeps the ratio the drag started with. It was recomputed from the rounded size at every move, so a 200x130 crop (ratio 1.538) shrunk and grown again in one drag came out 280x185 (1.514); it is now 280x182 (1.538).
+- The picture is drawn at the right size when the window moves to a screen with another pixel ratio (1.2.0 could draw it at twice the size until the window was resized).
+- `crops.csv`: a file name starting with `-` gets a leading apostrophe, as names starting with `=`, `+` and `@` do, so a spreadsheet does not read it as a formula.
+
 ## v1.2.0 — 2026-12-24
 
 ### Fixed

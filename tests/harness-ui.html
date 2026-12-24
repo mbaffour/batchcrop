@@ -148,7 +148,7 @@ frame.addEventListener('load', async () => {
     record('BC-R1-04: the export reports padded images', /Exported 4 images — 1 padded/.test($('toast').textContent), $('toast').textContent);
     const zip = await w.JSZip.loadAsync(await blobs.at(-1).arrayBuffer());
     const csv = (await zip.file('crops.csv').async('string')).trim().split('\n');
-    record('BC-R1-13: crops.csv lists every file with its source and box', csv.length === 5 && /^img_2\.png,img_2\.png,\d+,\d+,200,150,3000,2000,rect,png,no,1\.2\.0$/.test(csv[1]), csv.slice(0, 3).join(' ; '));
+    record('BC-R1-13: crops.csv lists every file with its source and box', csv.length === 5 && /^img_2\.png,img_2\.png,\d+,\d+,200,150,3000,2000,rect,png,no,1\.2\.1$/.test(csv[1]), csv.slice(0, 3).join(' ; '));
     record('BC-R1-14: a change during export does not alter the batch', csv.slice(1).every(l => l.split(',').slice(4, 6).join() === '200,150'), csv.at(-1));
 
     // JPEG padding is filled with the chosen background, not black.

@@ -4,7 +4,7 @@ A fast, offline-first batch image cropping tool that runs entirely in the browse
 
 **[Live Demo →](https://mbaffour.github.io/batchcrop)**
 
-v1.2.0
+v1.2.1
 
 ---
 
