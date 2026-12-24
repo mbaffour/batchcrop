@@ -35,7 +35,7 @@ function loadWithStubState(fnNames, stubS) {
 }
 
 test('getFilename: extension follows S.fmt and label is sanitised', () => {
-  const ctx = loadWithStubState(['getFilename'], { fmt: 'jpeg' });
+  const ctx = loadWithStubState(['safeName', 'getFilename'], { fmt: 'jpeg' });
   assert.equal(ctx.getFilename({ label: 'scan 01' }, 0, ''), 'scan_01.jpg');
   assert.equal(ctx.getFilename({ label: '' }, 2, ''), 'image_3.jpg');
   assert.equal(ctx.getFilename({ label: 'plateA' }, 0, 'run1'), 'run1_plateA.jpg');
@@ -43,7 +43,7 @@ test('getFilename: extension follows S.fmt and label is sanitised', () => {
 
 test('getFilename: svg/png/webp map to the right extensions', () => {
   for (const [fmt, ext] of [['png', 'png'], ['webp', 'webp'], ['svg', 'svg']]) {
-    const ctx = loadWithStubState(['getFilename'], { fmt });
+    const ctx = loadWithStubState(['safeName', 'getFilename'], { fmt });
     assert.equal(ctx.getFilename({ label: 'x' }, 0, ''), `x.${ext}`);
   }
 });
@@ -83,18 +83,43 @@ test('applyBtn handler clamps to both MAX_CROP_DIM and the active image bounds (
 test('doExport (BC-5): uses canvasToBlob/zip.file(blob) instead of base64 toDataURL, and yields between images', () => {
   const fn = extractFunction('doExport');
   assert.doesNotMatch(fn, /toDataURL\(mime, q\)\.split/, 'should no longer buffer base64 strings');
-  assert.match(fn, /canvasToBlob\(cropCanvas\(img, matte\), mime, q\)/);
+  assert.match(fn, /canvasToBlob\(cropCanvas\(img, matte, cfg\), mime, q\)/);
   assert.match(fn, /await new Promise\(r => setTimeout\(r, 0\)\)/, 'should yield to the UI thread between images');
 });
 
 test('buildSVG (BC-1): embeds a cropCanvas()-derived raster, not the original file bytes', () => {
   const fn = extractFunction('buildSVG');
   assert.doesNotMatch(fn, /img\.el\.src/, 'must not embed the original image element\'s data URL');
-  assert.match(fn, /cropCanvas\(img, matte\)\.toDataURL\('image\/png'\)/);
+  assert.match(fn, /cropCanvas\(img, matte, cfg\)\.toDataURL\('image\/png'\)/);
   assert.match(fn, /width="\$\{w\}" height="\$\{h\}"/, 'the <svg> should be sized to the crop, not the original image');
 });
 
 test('cropCanvas (BC-2): accepts a matte fill applied before the shape clip', () => {
   const fn = extractFunction('cropCanvas');
   assert.match(fn, /if \(matte\) \{ cx\.fillStyle = matte; cx\.fillRect\(0, 0, w, h\); \}/);
+});
+
+test('BC-R1-06: letters of any alphabet and strain symbols survive in file names', () => {
+  const ctx = loadWithStubState(['safeName', 'getFilename'], { fmt: 'png' });
+  const name = label => ctx.getFilename({ label }, 0, '');
+  assert.equal(name('ΔlacZ'), 'ΔlacZ.png');
+  assert.equal(name('WT+ 30 °C'), 'WT+_30_°C.png');
+  assert.equal(name('培養'), '培養.png');
+  assert.equal(name('a/b\\c:d*e?f"g<h>i|j'), 'a_b_c_d_e_f_g_h_i_j.png');
+  assert.equal(name('con'), '_con.png');
+  assert.equal(name('..x.'), '_.x.png');
+});
+
+test('BC-R1-06: names differing only in case do not overwrite each other', () => {
+  const ctx = loadWithStubState(['uniqueName'], {});
+  const used = new Set();
+  assert.equal(ctx.uniqueName('Plate_A.png', used), 'Plate_A.png');
+  assert.equal(ctx.uniqueName('plate_a.png', used), 'plate_a_2.png');
+});
+
+test('BC-R1-13: crops.csv quotes fields and does not start a formula', () => {
+  const ctx = loadWithStubState(['cropsCsv'], {});
+  const [head, row] = ctx.cropsCsv([['=x.png', 'a,b.png', 1, 2, 3, 4, 5, 6, 'rect', 'png', 'no', '1.2.0']]).split('\n');
+  assert.equal(head, 'file,source_name,x,y,w,h,source_w,source_h,shape,format,padded,batchcrop_version');
+  assert.equal(row, `'=x.png,"a,b.png",1,2,3,4,5,6,rect,png,no,1.2.0`);
 });

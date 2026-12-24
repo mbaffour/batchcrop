@@ -36,3 +36,9 @@ test('JSZip is vendored locally, not loaded from a CDN', () => {
   assert.match(html, /<script src="vendor\/jszip\.min\.js">/);
   assert.ok(fs.existsSync(path.join(__dirname, '..', 'vendor', 'jszip.min.js')), 'vendor/jszip.min.js is missing');
 });
+
+test('the blog page loads nothing from another host', () => {
+  const blog = fs.readFileSync(path.join(__dirname, '..', 'blog.html'), 'utf8');
+  assert.doesNotMatch(blog, /fonts\.googleapis\.com|fonts\.gstatic\.com|CDN/);
+  assert.match(blog, /default-src 'none'/);
+});

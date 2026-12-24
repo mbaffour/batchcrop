@@ -203,12 +203,12 @@
     // make a 50x50 (1:1) box if the lock were ignored.
     const corner = screenPt(140, 70);
     const dragTo = screenPt(110, 80); // 50 wide x 50 tall from the fixed (60,30) corner
-    cv.dispatchEvent(new MouseEvent('mousedown', { clientX: corner.x, clientY: corner.y, bubbles: true }));
+    cv.dispatchEvent(new PointerEvent('pointerdown', { isPrimary: true, clientX: corner.x, clientY: corner.y, bubbles: true }));
     const cursorAfterDown = cv.style.cursor;
-    cv.dispatchEvent(new MouseEvent('mousemove', { clientX: dragTo.x, clientY: dragTo.y, bubbles: true }));
+    cv.dispatchEvent(new PointerEvent('pointermove', { isPrimary: true, clientX: dragTo.x, clientY: dragTo.y, bubbles: true }));
     const wDuring = parseInt(document.getElementById('wIn').value, 10);
     const hDuring = parseInt(document.getElementById('hIn').value, 10);
-    cv.dispatchEvent(new MouseEvent('mouseup', { clientX: dragTo.x, clientY: dragTo.y, bubbles: true }));
+    cv.dispatchEvent(new PointerEvent('pointerup', { isPrimary: true, clientX: dragTo.x, clientY: dragTo.y, bubbles: true }));
 
     record('BC-6: dragging a corner handle with the aspect lock on keeps the crop\'s ratio',
       hDuring > 0 && Math.abs(wDuring / hDuring - 2) < 0.15,
