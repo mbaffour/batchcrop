@@ -484,7 +484,7 @@ const S = {
   locked:  false,
   drawing: false, ds: null, dc: null,
   drag:    false, doff: { x:0, y:0 },
-  resizing: false, fixedCorner: null,
+  resizing: false, fixedCorner: null, ratio: 1,
   dash:    0,
 };
 
@@ -866,6 +866,7 @@ cv.addEventListener('pointerdown', e => {
   if (corner) {
     S.resizing = true;
     S.fixedCorner = { x: corner.fx, y: corner.fy };
+    S.ratio = S.crop.w / S.crop.h;   // held for the whole drag, so rounding cannot build up (BC-V1-02)
     cv.style.cursor = corner.cur;
     return;
   }
@@ -903,7 +904,7 @@ cv.addEventListener('pointermove', e => {
       // BC-6: the aspect-ratio lock previously only applied to the W/H
       // inputs and the initial drag-to-define, not to dragging a corner
       // handle — the documented primary resize gesture.
-      const r = S.crop.w / S.crop.h;
+      const r = S.ratio;
       if (nw / nh > r) nw = nh * r; else nh = nw / r;
     }
     const tlx = dxSign > 0 ? fx : fx - nw, tly = dySign > 0 ? fy : fy - nh;

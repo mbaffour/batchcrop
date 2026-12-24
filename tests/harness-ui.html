@@ -77,6 +77,17 @@ frame.addEventListener('load', async () => {
     drag(pt(400, 300, 250, 175), pt(400, 300, 430, 175));    // lower-right corner past the edge
     record('BC-R1-10: the fixed corner does not slide', size() === '250x50' && /x:150\s+y:125/.test(pos()), size() + ' ' + pos());
 
+    // BC-V1-02: with the lock on, one drag that shrinks and grows again keeps the starting ratio.
+    $('resetBtn').click();
+    $('wIn').value = '200'; $('hIn').value = '130'; $('applyBtn').click(); $('placeBtn').click();   // at (100,85)
+    $('lockBtn').click();
+    pe('pointerdown', ...pt(400, 300, 300, 215));
+    for (const [x, y] of [[250, 180], [180, 140], [120, 98], [115, 96], [150, 120], [260, 190], [380, 290]]) pe('pointermove', ...pt(400, 300, x, y));
+    pe('pointerup', ...pt(400, 300, 380, 290));
+    record('BC-V1-02: the locked ratio survives shrinking and growing in one drag', size() === '280x182', size());
+    $('lockBtn').click();
+    $('wIn').value = '250'; $('hIn').value = '50'; $('applyBtn').click();   // as before this check
+
     // A resize that ends far off the canvas still finishes properly.
     $('resetBtn').click(); $('placeBtn').click();
     $('copyAllBtn').click();
