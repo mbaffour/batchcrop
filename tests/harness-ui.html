@@ -101,11 +101,29 @@ frame.addEventListener('load', async () => {
     $('resetBtn').click(); $('placeBtn').click();
     $('copyAllBtn').click();
     const [cx0, cy0] = [...pos().matchAll(/\d+/g)].map(m => +m[0]);
+    // Synthetic events cannot be captured, so check that the page asks for it.
+    let captured = 0;
+    cv.setPointerCapture = () => { captured++; };
     pe('pointerdown', ...pt(400, 300, cx0 + 250, cy0 + 50));
+    delete cv.setPointerCapture;
+    record('BC-R1-09: a gesture captures the pointer', captured === 1, captured);
     pe('pointermove', ...pt(400, 300, cx0 + 260, cy0 + 90));
     pe('pointerleave', 2000, 2000);
     pe('pointerup', 2000, 2000);
     record('BC-R1-09: release off the canvas ends the resize', /Crop resized/.test($('toast').textContent), $('toast').textContent);
+
+    // A resize on one image keeps the crops placed on the others inside them.
+    d.querySelectorAll('.ic')[2].click();                    // img_3, 400x300
+    drag(pt(400, 300, 200, 150), pt(400, 300, 900, 900));    // into the lower-right corner
+    d.querySelectorAll('.ic')[0].click();
+    const [bx, by] = [...pos().matchAll(/\d+/g)].map(m => +m[0]);
+    const [bw, bh] = size().split('x').map(Number);
+    drag(pt(400, 300, bx + bw, by + bh), pt(400, 300, 390, 290));
+    const [w2, h2] = size().split('x').map(Number);
+    d.querySelectorAll('.ic')[2].click();
+    const [ox, oy] = [...pos().matchAll(/\d+/g)].map(m => +m[0]);
+    record('BC-R1-09: after a resize the crops on other images stay inside them',
+      w2 > bw && h2 > bh && ox + w2 === 400 && oy + h2 === 300, [bw, bh, w2, h2, ox, oy].join());
 
     // Removing an earlier card keeps the selection.
     d.querySelectorAll('.ic')[3].click();
@@ -154,6 +172,12 @@ frame.addEventListener('load', async () => {
     d.querySelectorAll('.ic-dl')[0].click();
     await until(() => /Failed to encode/.test($('toast').textContent) || saved.length);
     record('BC-R1-11: PNG data is never saved under a .webp name', saved.length === 0, saved.join());
+    blobs.length = 0;
+    $('expBtn').click();
+    await until(() => /Exported/.test($('toast').textContent));
+    const badZip = await w.JSZip.loadAsync(await blobs.at(-1).arrayBuffer());
+    record('BC-R1-11: nor inside a ZIP, and the message counts the failures',
+      Object.keys(badZip.files).join() === 'crops.csv' && /failed to encode/.test($('toast').textContent), Object.keys(badZip.files).join() + ' ' + $('toast').textContent);
     w.HTMLCanvasElement.prototype.toBlob = realToBlob;
 
     const ihdr = depth => new w.File([new Uint8Array([137,80,78,71,13,10,26,10, 0,0,0,13, 73,72,68,82, 0,0,0,1, 0,0,0,1, depth, 0])], 'x.png', { type: 'image/png' });
