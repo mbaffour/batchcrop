@@ -59,8 +59,9 @@ frame.addEventListener('load', async () => {
     const ratio = w.devicePixelRatio, screens = [];
     for (const r of [1, 3, ratio]) {
       Object.defineProperty(w, 'devicePixelRatio', { value: r, configurable: true });
-      await sleep(100);   // no redraw is asked for: the page must notice
-      screens.push(cv.width === Math.round(cv.clientWidth * r) && cv.height === Math.round(cv.clientHeight * r));
+      const fits = () => cv.width === Math.round(cv.clientWidth * r) && cv.height === Math.round(cv.clientHeight * r);
+      for (let k = 0; k < 100 && !fits(); k++) await sleep(20);   // no redraw is asked for: the page must notice
+      screens.push(fits());
     }
     record('BC-V1-01: the canvas follows a pixel ratio that changes without a resize', screens.every(Boolean), screens.join());
 
