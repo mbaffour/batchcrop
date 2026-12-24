@@ -1,5 +1,26 @@
 # Changelog
 
+## v1.2.0 — 2026-12-24
+
+### Fixed
+- Numbers change: a crop drawn from the margin is clamped to the image. A drag from (-15,-12) to (200,150) used to give a 215x162 crop with 13.9% empty pixels; it is now 200x150.
+- Numbers change: dragging a resize handle past the image edge no longer moves the anchored corner (a corner at x=200 used to slide to x=182).
+- Numbers change: images smaller than the crop are reported in the export message and on their cards, and JPEG padding uses the background colour instead of black.
+- The kept area is now bright and the discarded area dimmed (it was the other way round).
+- Image cards are no longer squashed (the Save button disappeared from 3 images on).
+- Images load in natural name order instead of decode order.
+- File names keep letters of any alphabet and symbols (ΔlacZ no longer becomes _lacZ); names differing only in case no longer overwrite each other.
+- Releasing outside the canvas finishes a resize; removing a card keeps the selection; edits made during a ZIP export do not change it.
+- WebP is disabled where the browser would write PNG data into a .webp file.
+- "Add Images" is reachable by keyboard; phone and touch use works; sharp canvas on Retina screens.
+
+### Added
+- `crops.csv` in every ZIP; notices for 16-bit PNG and TIFF; README limits.
+- Browser tests driven through the DevTools protocol in real time.
+
+### Changed
+- Blog page uses system fonts with a CSP; JSZip claims corrected.
+
 ## v1.1.0 — 2026-09 audit fixes
 
 Fixes from a supervisor-approved privacy/correctness audit (`AUDIT-2026-09.md`).
