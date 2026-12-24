@@ -312,7 +312,8 @@ html, body {
 
 /* ── NARROW SCREENS ── */
 @media (max-width: 700px) {
-  html, body { overflow: auto; }
+  html, body { height: auto; overflow: visible; }
+  #hint { display: none !important; }
   #header { height: auto; flex-wrap: wrap; padding-bottom: 6px; }
   .logo { height: 44px; }
   .hdiv, .spacer { display: none; }
@@ -323,7 +324,6 @@ html, body {
   #cWrap { flex: none; height: 62vh; }
   #sidebar { width: 100%; border-left: none; border-top: 1px solid var(--b1); overflow: visible; }
   #tList { max-height: 60vh; }
-  #hint { white-space: normal; width: 90%; text-align: center; }
   #toast { white-space: normal; width: max-content; max-width: 94vw; }
 }
 </style>
@@ -690,7 +690,7 @@ function drawPreview() {
   const img = S.imgs[S.active];
   const ac  = AC[S.active % AC.length];
   const { w, h } = S.crop;
-  const maxDim = 260;
+  const maxDim = Math.min(260, cv.clientWidth * 0.3);
   const scale  = Math.min(maxDim / w, maxDim / h, 1);
   const pw = Math.round(w * scale), ph = Math.round(h * scale);
   const margin = 14;

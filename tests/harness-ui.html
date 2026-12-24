@@ -146,6 +146,9 @@ frame.addEventListener('load', async () => {
     frame.style.width = '390px'; frame.style.height = '844px';
     await sleep(300);
     record('BC-R1-07: phone layout gives the canvas the full width', cv.clientWidth >= 380 && d.documentElement.scrollWidth <= 390, cv.clientWidth + ' / ' + d.documentElement.scrollWidth);
+    $('expBtn').scrollIntoView();
+    const exp = $('expBtn').getBoundingClientRect();
+    record('BC-R1-07: the export button can be scrolled into view', exp.bottom <= 844 && exp.top >= 0, exp.top);
     record('BC-R1-07: touch drags reach the canvas', w.getComputedStyle(cv).touchAction === 'none');
   } catch (err) {
     record('harness crashed', false, err && err.stack || err);
