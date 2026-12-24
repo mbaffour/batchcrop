@@ -122,4 +122,7 @@ test('BC-R1-13: crops.csv quotes fields and does not start a formula', () => {
   const [head, row] = ctx.cropsCsv([['=x.png', 'a,b.png', 1, 2, 3, 4, 5, 6, 'rect', 'png', 'no', '1.2.0']]).split('\n');
   assert.equal(head, 'file,source_name,x,y,w,h,source_w,source_h,shape,format,padded,batchcrop_version');
   assert.equal(row, `'=x.png,"a,b.png",1,2,3,4,5,6,rect,png,no,1.2.0`);
+  // BC-V1-03: a leading minus starts a formula too; numbers, even negative ones, are left alone.
+  const [, minus] = ctx.cropsCsv([['-1+cmd.png', '-2.png', -3, 0]]).split('\n');
+  assert.equal(minus, `'-1+cmd.png,'-2.png,-3,0`);
 });

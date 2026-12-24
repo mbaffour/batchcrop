@@ -1333,7 +1333,7 @@ function cropsCsv(rows) {
   const head = ['file', 'source_name', 'x', 'y', 'w', 'h', 'source_w', 'source_h', 'shape', 'format', 'padded', 'batchcrop_version'];
   const field = v => {
     let t = String(v);
-    if (typeof v === 'string' && /^[=+@\t\r]/.test(t)) t = "'" + t;   // not a spreadsheet formula
+    if (typeof v === 'string' && /^[=+@\t\r-]/.test(t)) t = "'" + t;   // not a spreadsheet formula
     return /[",\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
   };
   return [head, ...rows].map(r => r.map(field).join(',')).join('\n') + '\n';
