@@ -1,0 +1,231 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>harness</title></head>
+<body>
+<pre id="results">PENDING</pre>
+<script>
+// Loads the REAL index.html markup + inline script into this page (so every
+// function under test is the actual shipped code, not a re-implementation),
+// then drives it through the DOM exactly like a user/keyboard user would —
+// setting field values, clicking real buttons, dispatching real mouse
+// events on the real canvas — and calls a few of its exposed top-level
+// functions directly with synthetic inputs where a full UI round-trip isn't
+// necessary. Results are written into #results as JSON for the Node test
+// runner to read via --dump-dom.
+(async function () {
+  const results = [];
+  function record(name, pass, detail) { results.push({ name, pass: !!pass, detail: detail || '' }); }
+
+  function waitFor(cond, timeout) {
+    timeout = timeout || 4000;
+    return new Promise((resolve, reject) => {
+      const start = Date.now();
+      (function poll() {
+        let v;
+        try { v = cond(); } catch (e) { v = false; }
+        if (v) return resolve();
+        if (Date.now() - start > timeout) return reject(new Error('timeout waiting for condition'));
+        setTimeout(poll, 20);
+      })();
+    });
+  }
+
+  function loadScript(src) {
+    return new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = src; s.onload = resolve; s.onerror = () => reject(new Error('failed to load ' + src));
+      document.head.appendChild(s);
+    });
+  }
+
+  function makeTestImage(w, h) {
+    return new Promise(resolve => {
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      const cx = c.getContext('2d');
+      cx.fillStyle = '#3355ff'; cx.fillRect(0, 0, w, h);
+      cx.fillStyle = '#ffcc00'; cx.fillRect(0, 0, Math.min(10, w), Math.min(10, h));
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.src = c.toDataURL('image/png');
+    });
+  }
+
+  function dataUrlToImageSize(dataUrl) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve({ w: img.naturalWidth, h: img.naturalHeight });
+      img.onerror = reject;
+      img.src = dataUrl;
+    });
+  }
+
+  try {
+    // 1) Fetch the real app and splice its body markup + inline script into
+    // this page. The vendor script's relative src is rewritten to an
+    // absolute path since it's being loaded into a page at a different URL.
+    const html = await (await fetch('/index.html')).text();
+    const bodyMatch = html.match(/<body>([\s\S]*)<\/body>/);
+    if (!bodyMatch) throw new Error('could not find <body> in index.html');
+    const scripts = [...bodyMatch[1].matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)];
+    const inlineScript = scripts[scripts.length - 1][2];
+    const markup = bodyMatch[1].replace(/<script[\s\S]*?<\/script>/g, '');
+
+    // Pull in the real stylesheet too — #cWrap/#cv need actual layout
+    // (non-zero width/height) for lyt() and the coordinate math below to be
+    // meaningful, and this is the same CSS a real page load would apply.
+    const styleMatch = html.match(/<style>([\s\S]*)<\/style>/);
+    if (styleMatch) {
+      const styleEl = document.createElement('style');
+      styleEl.textContent = styleMatch[1];
+      document.head.appendChild(styleEl);
+    }
+
+    const appRoot = document.createElement('div');
+    appRoot.id = 'main-app-root';
+    appRoot.innerHTML = markup;
+    document.body.appendChild(appRoot);
+    document.body.style.margin = '0';
+
+    await loadScript('/vendor/jszip.min.js');
+
+    // Run the app's own inline script via direct eval so its top-level
+    // `function` declarations (cropCanvas, buildSVG, getFilename,
+    // uniqueName, needsMatte, placeCropCentered, lyt, ...) become real
+    // window properties we can call directly, while its `const`/`let`
+    // bindings (S, MAX_CROP_DIM, ...) stay closed over by those functions
+    // exactly as in the shipped page.
+    (0, eval)(inlineScript);
+
+    await waitFor(() => typeof window.cropCanvas === 'function' && typeof window.buildSVG === 'function');
+
+    // 2) Load one synthetic image the same way a user drop/file-input would
+    // (via the real addFiles()), so S.active/S.imgs are populated exactly
+    // as in production.
+    const testImg = await makeTestImage(200, 100);
+    const blob = await new Promise(res => {
+      const c = document.createElement('canvas'); c.width = 200; c.height = 100;
+      c.getContext('2d').drawImage(testImg, 0, 0);
+      c.toBlob(res, 'image/png');
+    });
+    const file = new File([blob], 'sample.png', { type: 'image/png' });
+    window.addFiles([file]);
+    await waitFor(() => document.querySelectorAll('.ic').length === 1);
+
+    // ── BC-3: oversized crop request gets clamped, not silently broken ──
+    document.getElementById('wIn').value = '999999';
+    document.getElementById('hIn').value = '999999';
+    document.getElementById('applyBtn').click();
+    const wAfter = parseInt(document.getElementById('wIn').value, 10);
+    const hAfter = parseInt(document.getElementById('hIn').value, 10);
+    record('BC-3: oversized W/H clamped to the image bounds',
+      wAfter === 200 && hAfter === 100,
+      'wIn=' + wAfter + ' hIn=' + hAfter + ' (expected 200x100, the test image size)');
+
+    // A normal, in-bounds crop for the rest of the tests.
+    document.getElementById('wIn').value = '60';
+    document.getElementById('hIn').value = '40';
+    document.getElementById('applyBtn').click();
+
+    // BC-9: keyboard placement via the exposed placeCropCentered() (also
+    // reachable via the "Place" button / Enter key in the real UI).
+    window.placeCropCentered();
+    await waitFor(() => document.getElementById('floatSave').style.display === 'block'
+      || document.querySelector('.ic-dl') && !document.querySelector('.ic-dl').disabled);
+    record('BC-9: placeCropCentered() positions the crop without any mouse event',
+      !document.querySelector('.ic-dl').disabled, 'save button should now be enabled');
+
+    // ── BC-1: SVG export embeds only the cropped raster, not the original ──
+    // Build our own synthetic `img` record directly (cropCanvas/buildSVG
+    // only need {el, pos, label} — they don't need to come from S.imgs) so
+    // this test doesn't depend on internal state we can't reach from here.
+    const fakeImg = { el: testImg, pos: { x: 20, y: 10 }, label: 'crop-test' };
+    document.querySelectorAll('.pill[data-s]')[0].click(); // shape = rect
+    document.querySelectorAll('.fmt-btn')[0].click();      // fmt = png
+    const svg = window.buildSVG(fakeImg);
+    const hrefMatch = svg.match(/href="([^"]+)"/);
+    const embeddedSize = await dataUrlToImageSize(hrefMatch[1]);
+    const svgDimsMatch = svg.match(/width="(\d+)" height="(\d+)"/);
+    record('BC-1: exported SVG is sized to the crop (60x40), not the original image (200x100)',
+      svgDimsMatch && svgDimsMatch[1] === '60' && svgDimsMatch[2] === '40',
+      'svg width/height = ' + (svgDimsMatch && svgDimsMatch[1] + 'x' + svgDimsMatch[2]));
+    record('BC-1: the embedded raster itself is crop-sized, not the full original file',
+      embeddedSize.w === 60 && embeddedSize.h === 40,
+      'embedded image is ' + embeddedSize.w + 'x' + embeddedSize.h + ' (must not be 200x100 — that would mean the original was embedded)');
+    record('BC-1: original data URL bytes are not present verbatim in the SVG',
+      !svg.includes(testImg.src.slice(50, 120)),
+      'a fragment of the original data URL should not appear in the SVG output');
+
+    // ── BC-2: JPEG export of a non-rect shape gets a solid matte, not black ──
+    document.querySelectorAll('.pill[data-s]')[2].click(); // shape = ellipse (index 2)
+    document.querySelectorAll('.fmt-btn')[1].click();      // fmt = jpeg
+    record('BC-2: matte control becomes visible for JPEG + non-rect shape',
+      window.needsMatte() === true, 'needsMatte() should be true for jpeg+ellipse');
+
+    const matteCanvas = window.cropCanvas(fakeImg, '#ffffff');
+    const noMatteCanvas = window.cropCanvas(fakeImg, null);
+    const mctx = matteCanvas.getContext('2d');
+    const nctx = noMatteCanvas.getContext('2d');
+    // Top-left corner of a 60x40 ellipse crop is outside the ellipse curve.
+    const mattePixel = mctx.getImageData(1, 1, 1, 1).data;
+    const noMattePixel = nctx.getImageData(1, 1, 1, 1).data;
+    record('BC-2: with a white matte, the shape\'s corner pixel is white+opaque, not black',
+      mattePixel[0] === 255 && mattePixel[1] === 255 && mattePixel[2] === 255 && mattePixel[3] === 255,
+      'corner pixel with matte = ' + Array.from(mattePixel).join(','));
+    record('BC-2: without a matte, the corner pixel stays transparent (PNG/WebP path unaffected)',
+      noMattePixel[3] === 0,
+      'corner pixel without matte alpha = ' + noMattePixel[3]);
+
+    // ── BC-6: aspect-ratio lock is honoured on corner-drag resize ──
+    // This is the actual bug from the audit: dragging a corner handle
+    // (the documented primary resize gesture) previously ignored S.locked
+    // entirely, only the W/H inputs and the initial draw-to-define did.
+    document.querySelectorAll('.pill[data-s]')[0].click(); // shape = rect (simplest geometry)
+    document.querySelectorAll('.fmt-btn')[0].click();      // fmt = png
+    // Clear whatever crop/position earlier tests left behind (Escape clears
+    // placement first, then crop size) so placeCropCentered() below actually
+    // re-centers for this crop's dimensions instead of no-op'ing on a
+    // leftover position from the BC-9 test.
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    document.getElementById('wIn').value = '80';
+    document.getElementById('hIn').value = '40'; // 2:1
+    document.getElementById('applyBtn').click();
+    window.placeCropCentered(); // centers pos at image (60,30)..(140,70)
+    document.getElementById('lockBtn').click(); // engage S.locked = true
+
+    const L = window.lyt(testImg); // real layout helper, exposed globally
+    const cv = document.getElementById('cv');
+    const rect = cv.getBoundingClientRect();
+    function screenPt(ix, iy) { return { x: ix * L.s + L.ox + rect.left, y: iy * L.s + L.oy + rect.top }; }
+
+    // Centered 80x40 crop on a 200x100 image sits at image-space (60,30) to
+    // (140,70). Drag the bottom-right corner handle to a point that would
+    // make a 50x50 (1:1) box if the lock were ignored.
+    const corner = screenPt(140, 70);
+    const dragTo = screenPt(110, 80); // 50 wide x 50 tall from the fixed (60,30) corner
+    cv.dispatchEvent(new PointerEvent('pointerdown', { isPrimary: true, clientX: corner.x, clientY: corner.y, bubbles: true }));
+    const cursorAfterDown = cv.style.cursor;
+    cv.dispatchEvent(new PointerEvent('pointermove', { isPrimary: true, clientX: dragTo.x, clientY: dragTo.y, bubbles: true }));
+    const wDuring = parseInt(document.getElementById('wIn').value, 10);
+    const hDuring = parseInt(document.getElementById('hIn').value, 10);
+    cv.dispatchEvent(new PointerEvent('pointerup', { isPrimary: true, clientX: dragTo.x, clientY: dragTo.y, bubbles: true }));
+
+    record('BC-6: dragging a corner handle with the aspect lock on keeps the crop\'s ratio',
+      hDuring > 0 && Math.abs(wDuring / hDuring - 2) < 0.15,
+      'after dragging toward a 50x50 (1:1) box while locked to 2:1, got ' + wDuring + 'x' + hDuring
+        + ' — a 1:1 result here would mean the lock was ignored during corner resize (the pre-fix bug)'
+        + ' [debug: L=' + JSON.stringify(L) + ' rect=' + JSON.stringify({left:rect.left,top:rect.top,w:rect.width,h:rect.height})
+        + ' corner=' + JSON.stringify(corner) + ' dragTo=' + JSON.stringify(dragTo)
+        + ' cursorAfterDown=' + cursorAfterDown + ']');
+
+    document.title = 'DONE:' + JSON.stringify(results);
+    document.getElementById('results').textContent = JSON.stringify(results, null, 2);
+  } catch (err) {
+    const failResult = [{ name: 'harness crashed', pass: false, detail: String(err && err.stack || err) }];
+    document.title = 'DONE:' + JSON.stringify(failResult);
+    document.getElementById('results').textContent = JSON.stringify(failResult, null, 2);
+  }
+})();
+</script>
+</body>
+</html>

@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Why Every Visual Workflow Needs a Batch Cropper — BatchCrop</title>
-<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none';">
 <style>
 :root {
   --bg:     #0d0d0b;
@@ -18,7 +18,7 @@
   --accent: #e85d3d;
   --adim:   rgba(232,93,61,.1);
   --green:  #4ade80;
-  --font:   'JetBrains Mono', monospace;
+  --font:   ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 html { scroll-behavior: smooth; }
@@ -247,7 +247,7 @@ footer a:hover { color: var(--text); }
   <h2>What BatchCrop Actually Is</h2>
 
   <p>
-    BatchCrop is a <strong>single HTML file</strong> — no install, no account, no upload.
+    BatchCrop is <strong>one HTML page plus a bundled copy of JSZip</strong> — no install, no account, no upload.
     Open it in any modern browser and your images never leave your machine.
     It runs entirely on the Canvas 2D API, processes everything in-memory,
     and exports at full native resolution.
@@ -379,8 +379,8 @@ footer a:hover { color: var(--text); }
   <h2>The Technical Foundation</h2>
 
   <p>
-    BatchCrop is intentionally a single HTML file with no build toolchain,
-    no framework, and no runtime dependencies beyond a CDN-hosted JSZip.
+    BatchCrop is intentionally one HTML page with no build toolchain,
+    no framework, and no runtime dependencies beyond a bundled copy of JSZip.
     Here's what powers it:
   </p>
 
@@ -402,7 +402,7 @@ footer a:hover { color: var(--text); }
       <span class="ti-desc">Canvas reflows cleanly on window resize without state loss</span>
     </div>
     <div class="tech-item">
-      <span class="ti-name">JSZip (CDN)</span>
+      <span class="ti-name">JSZip (bundled)</span>
       <span class="ti-desc">Client-side ZIP generation for batch export — no server involved</span>
     </div>
     <div class="tech-item">
@@ -422,7 +422,7 @@ footer a:hover { color: var(--text); }
 
   <p>
     BatchCrop is MIT licensed and lives on GitHub.
-    It's a single file — fork it, modify it, embed it in your own tools.
+    It is one page and one bundled library — fork it, modify it, embed it in your own tools.
     The only ask is that if you build something useful on top of it,
     share it back.
   </p>

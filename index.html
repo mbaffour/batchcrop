@@ -4,7 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>BatchCrop</title>
-<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<!--
+  No external requests of any kind: this app is offline-first, so nothing
+  here should ever call out to a network — the CSP below enforces that at
+  the browser level (BC-7/DM-8-equivalent fix; see tests/no-network.test.mjs).
+-->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'none'; form-action 'none';">
 <style>
 :root {
   --bg:      #0d0d0b;
@@ -23,7 +28,7 @@
   --canvas:  #0a0a09;
   --r:       6px;
   --r2:      10px;
-  --font:    'JetBrains Mono', monospace;
+  --font:    ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
 }
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 html, body {
@@ -115,7 +120,7 @@ html, body {
     linear-gradient(90deg, rgba(255,255,255,.018) 1px, transparent 1px);
   background-size: 32px 32px;
 }
-#cv { display: block; cursor: crosshair; position: absolute; inset: 0; }
+#cv { display: block; cursor: crosshair; position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
 #dropOv {
   position: absolute; inset: 12px; border: 2px dashed var(--accent);
   border-radius: var(--r2); background: rgba(232,93,61,.05);
@@ -167,7 +172,9 @@ html, body {
   font-weight: 600; color: var(--muted); transition: all .15s;
   letter-spacing: .06em; text-transform: uppercase;
 }
-#addBtn:hover { border-color: var(--accent); color: var(--accent); background: var(--adim); }
+#addBtn:hover, #addBtn:focus-within { border-color: var(--accent); color: var(--accent); background: var(--adim); }
+#addBtn:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+#fileIn { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; clip-path: inset(50%); }
 #addBtn:hover .plus { transform: rotate(90deg); }
 .plus { font-size: 15px; transition: transform .2s; }
 
@@ -178,7 +185,7 @@ html, body {
 /* image card */
 .ic {
   background: var(--s2); border: 1px solid var(--b1); border-left-width: 3px;
-  border-radius: var(--r2); overflow: hidden; cursor: pointer; position: relative;
+  border-radius: var(--r2); overflow: hidden; cursor: pointer; position: relative; flex-shrink: 0;
   transition: border-color .12s, background .12s; animation: cin .15s ease;
 }
 @keyframes cin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
@@ -202,6 +209,7 @@ html, body {
 .stxt { color: var(--faint); text-transform: uppercase; }
 .stxt.ok { color: var(--green); }
 .ic-pos { font-size: 9px; color: var(--faint); margin-top: 2px; min-height: 11px; letter-spacing: .02em; }
+.ic-pad { font-size: 9px; color: #fbbf24; }
 .ic-actions { display: flex; align-items: center; gap: 4px; margin-top: 6px; }
 .ic-dl {
   flex: 1; padding: 3px 0; border: 1px solid var(--b2); border-radius: 4px;
@@ -301,6 +309,23 @@ html, body {
   white-space: nowrap; letter-spacing: .02em;
 }
 #toast.on { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+/* ── NARROW SCREENS ── */
+@media (max-width: 700px) {
+  html, body { height: auto; overflow: visible; }
+  #hint { display: none !important; }
+  #header { height: auto; flex-wrap: wrap; padding-bottom: 6px; }
+  .logo { height: 44px; }
+  .hdiv, .spacer { display: none; }
+  .hsec { height: auto; min-height: 40px; flex-wrap: wrap; max-width: 100%; }
+  .size-wrap { flex-wrap: wrap; }
+  #copyAllBtn, #resetBtn { margin: 4px 0 0 12px; }
+  #main { flex-direction: column; height: auto; overflow: visible; }
+  #cWrap { flex: none; height: 62vh; }
+  #sidebar { width: 100%; border-left: none; border-top: 1px solid var(--b1); overflow: visible; }
+  #tList { max-height: 60vh; }
+  #toast { white-space: normal; width: max-content; max-width: 94vw; }
+}
 </style>
 </head>
 <body>
@@ -312,13 +337,13 @@ html, body {
   </div>
   <div class="hdiv"></div>
   <div class="hsec">
-    <span class="hlbl">Shape</span>
-    <div class="pills">
-      <button class="pill on" data-s="rect">Rect</button>
-      <button class="pill" data-s="rounded">Round</button>
-      <button class="pill" data-s="ellipse">Ellipse</button>
-      <button class="pill" data-s="triangle">Tri</button>
-      <button class="pill" data-s="diamond">Diam</button>
+    <span class="hlbl" id="shapeLbl">Shape</span>
+    <div class="pills" role="group" aria-labelledby="shapeLbl">
+      <button class="pill on" data-s="rect" aria-label="Rectangle">Rect</button>
+      <button class="pill" data-s="rounded" aria-label="Rounded rectangle">Round</button>
+      <button class="pill" data-s="ellipse" aria-label="Ellipse">Ellipse</button>
+      <button class="pill" data-s="triangle" aria-label="Triangle">Tri</button>
+      <button class="pill" data-s="diamond" aria-label="Diamond">Diam</button>
     </div>
   </div>
   <div class="hdiv"></div>
@@ -327,20 +352,21 @@ html, body {
     <div class="size-wrap">
       <div class="size-field">
         <span class="size-tag">W</span>
-        <input class="size-num" type="number" id="wIn" min="1" placeholder="—">
+        <input class="size-num" type="number" id="wIn" min="1" placeholder="—" aria-label="Crop width in pixels">
       </div>
       <span class="size-x">×</span>
       <div class="size-field">
         <span class="size-tag">H</span>
-        <input class="size-num" type="number" id="hIn" min="1" placeholder="—">
+        <input class="size-num" type="number" id="hIn" min="1" placeholder="—" aria-label="Crop height in pixels">
       </div>
-      <button class="lock-btn" id="lockBtn" title="Lock aspect ratio">⛓</button>
-      <button class="apply-btn" id="applyBtn">Apply</button>
+      <button class="lock-btn" id="lockBtn" title="Lock aspect ratio" aria-label="Lock aspect ratio" aria-pressed="false">⛓</button>
+      <button class="apply-btn" id="applyBtn" aria-label="Apply crop size">Apply</button>
+      <button class="apply-btn" id="placeBtn" style="display:none" title="Place the crop centered on the image — for keyboard-only use" aria-label="Place crop centered on the image">⌖ Place</button>
     </div>
   </div>
   <div class="spacer"></div>
-  <button class="hbtn" id="copyAllBtn" title="Copy active crop position to all images">Copy to All</button>
-  <button class="hbtn" id="resetBtn">↺ Reset</button>
+  <button class="hbtn" id="copyAllBtn" title="Copy active crop position to all images" aria-label="Copy active crop position to all images">Copy to All</button>
+  <button class="hbtn" id="resetBtn" aria-label="Reset all crop positions">↺ Reset</button>
 </div>
 
 <div id="main">
@@ -356,75 +382,82 @@ html, body {
       <div class="e-sub">Drop files here or use the panel →</div>
     </div>
     <div id="hint"></div>
-    <button id="floatSave" onclick="floatSaveClick()">↓ Save Crop</button>
+    <button id="floatSave" onclick="floatSaveClick()" aria-label="Save this crop">↓ Save Crop</button>
   </div>
 
   <div id="sidebar">
     <div class="s-head">
-      <div class="s-lbl">Images</div>
+      <div class="s-lbl" id="imagesLbl">Images</div>
       <label id="addBtn">
-        <span class="plus">+</span> Add Images
-        <input type="file" id="fileIn" multiple accept="image/*" style="display:none">
+        <span class="plus" aria-hidden="true">+</span> Add Images
+        <input type="file" id="fileIn" multiple accept="image/*" aria-label="Add image files">
       </label>
     </div>
-    <div id="tList"></div>
+    <div id="tList" role="list" aria-labelledby="imagesLbl"></div>
 
     <!-- BORDER PANEL -->
     <div class="brd-panel">
       <div class="brd-head">
-        <div class="s-lbl" style="margin:0">Border</div>
+        <div class="s-lbl" style="margin:0" id="borderLbl">Border</div>
         <label class="tog" title="Enable border on export">
-          <input type="checkbox" id="brdOn">
+          <input type="checkbox" id="brdOn" aria-labelledby="borderLbl">
           <span class="tog-track"></span>
         </label>
       </div>
       <div class="brd-controls" id="brdControls" style="display:none">
         <div class="brd-row">
           <span class="brd-lbl">Width</span>
-          <input class="q-sl" type="range" id="brdW" min="1" max="40" value="6" style="--v:15%">
+          <input class="q-sl" type="range" id="brdW" min="1" max="40" value="6" style="--v:15%" aria-label="Border width in pixels">
           <span class="brd-wval" id="brdWVal">6px</span>
         </div>
         <div class="brd-row">
           <span class="brd-lbl">Color</span>
-          <div class="brd-color-wrap"><input type="color" id="brdColor" value="#ffffff"></div>
-          <input class="brd-hex" type="text" id="brdHex" value="#ffffff" maxlength="7" spellcheck="false">
+          <div class="brd-color-wrap"><input type="color" id="brdColor" value="#ffffff" aria-label="Border color"></div>
+          <input class="brd-hex" type="text" id="brdHex" value="#ffffff" maxlength="7" spellcheck="false" aria-label="Border color hex value">
         </div>
         <div class="brd-row">
-          <span class="brd-lbl">Style</span>
-          <div class="pills" style="flex:1;font-size:10px">
-            <button class="pill on" data-bs="solid">Solid</button>
-            <button class="pill" data-bs="dashed">Dash</button>
-            <button class="pill" data-bs="dotted">Dot</button>
-            <button class="pill" data-bs="glow">Glow</button>
+          <span class="brd-lbl" id="borderStyleLbl">Style</span>
+          <div class="pills" style="flex:1;font-size:10px" role="group" aria-labelledby="borderStyleLbl">
+            <button class="pill on" data-bs="solid" aria-label="Solid border">Solid</button>
+            <button class="pill" data-bs="dashed" aria-label="Dashed border">Dash</button>
+            <button class="pill" data-bs="dotted" aria-label="Dotted border">Dot</button>
+            <button class="pill" data-bs="glow" aria-label="Glow border">Glow</button>
           </div>
         </div>
       </div>
     </div>
 
     <div class="exp-panel">
-      <div class="s-lbl">Export</div>
-      <div class="fmt-row">
-        <button class="fmt-btn on" data-f="png">PNG</button>
-        <button class="fmt-btn" data-f="jpeg">JPEG</button>
-        <button class="fmt-btn" data-f="webp">WebP</button>
-        <button class="fmt-btn" data-f="svg">SVG</button>
+      <div class="s-lbl" id="exportLbl">Export</div>
+      <div class="fmt-row" role="group" aria-labelledby="exportLbl">
+        <button class="fmt-btn on" data-f="png" aria-label="Export as PNG">PNG</button>
+        <button class="fmt-btn" data-f="jpeg" aria-label="Export as JPEG">JPEG</button>
+        <button class="fmt-btn" data-f="webp" aria-label="Export as WebP">WebP</button>
+        <button class="fmt-btn" data-f="svg" aria-label="Export as SVG">SVG</button>
       </div>
       <div class="q-row" id="qRow">
         <span class="q-lbl">Quality</span>
-        <input class="q-sl" type="range" id="qSl" min="1" max="100" value="92" oninput="setQ(this.value)">
+        <input class="q-sl" type="range" id="qSl" min="1" max="100" value="92" oninput="setQ(this.value)" aria-label="Export quality">
         <span class="q-val" id="qVal">92%</span>
+      </div>
+      <div class="brd-row" id="matteRow" style="display:none;margin-bottom:7px">
+        <span class="brd-lbl" style="min-width:auto">BG</span>
+        <div class="brd-color-wrap"><input type="color" id="matteColor" value="#ffffff" aria-label="Background color for JPEG export of non-rectangular shapes"></div>
+        <input class="brd-hex" type="text" id="matteHex" value="#ffffff" maxlength="7" spellcheck="false" aria-label="Background color hex value">
+        <span style="font-size:8px;color:var(--faint);line-height:1.3">JPEG has no transparency</span>
       </div>
       <div class="pre-row">
         <span class="pre-lbl">Prefix</span>
-        <input class="pre-in" type="text" id="preIn" placeholder="e.g. plate_A">
+        <input class="pre-in" type="text" id="preIn" placeholder="e.g. plate_A" aria-label="Filename prefix">
       </div>
-      <button id="expBtn" disabled onclick="doExport()">
+      <button id="expBtn" disabled onclick="doExport()" aria-label="Export all positioned images as a ZIP">
         <span>↓ Export ZIP</span>
         <span class="badge" id="rdyBadge">0 ready</span>
       </button>
       <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--b1);text-align:center">
         <div style="font-size:9px;font-weight:600;color:var(--text);letter-spacing:.04em">Michael Baffour Awuah</div>
         <div style="font-size:8px;color:var(--faint);letter-spacing:.03em;margin-top:2px;font-style:italic">Built with passion for science &amp; discovery</div>
+        <div id="versionTag" style="font-size:8px;color:var(--faint);letter-spacing:.03em;margin-top:4px">v1.2.1</div>
       </div>
     </div>
   </div>
@@ -435,6 +468,7 @@ html, body {
 <script src="vendor/jszip.min.js"></script>
 <script>
 // ── ACCENT COLORS ──────────────────────────────────────────────────────────
+const APP_VERSION = '1.2.1';
 const AC = ['#e85d3d','#0d9488','#d97706','#7c3aed','#16a34a','#db2777','#2563eb','#c2410c'];
 
 // ── STATE ──────────────────────────────────────────────────────────────────
@@ -445,11 +479,12 @@ const S = {
   border:  { on: false, w: 6, color: '#ffffff', style: 'solid' },
   shape:   'rect',
   fmt:     'png',
+  matte:   '#ffffff', // background fill for JPEG export of non-rect shapes (BC-2)
   q:       0.92,
   locked:  false,
   drawing: false, ds: null, dc: null,
   drag:    false, doff: { x:0, y:0 },
-  resizing: false, fixedCorner: null,
+  resizing: false, fixedCorner: null, ratio: 1,
   dash:    0,
 };
 
@@ -458,8 +493,9 @@ const ctx = cv.getContext('2d');
 const wrap = document.getElementById('cWrap');
 
 // ── SHAPE PATH (shared by preview + export) ────────────────────────────────
-function shapePath(c, x, y, w, h, shape) {
-  c.beginPath();
+// `begin: false` adds the shape to the current path (for the even-odd dimming outside it).
+function shapePath(c, x, y, w, h, shape, begin = true) {
+  if (begin) c.beginPath();
   switch (shape) {
     case 'rect':
       c.rect(x, y, w, h);
@@ -497,7 +533,7 @@ function shapePath(c, x, y, w, h, shape) {
 
 // ── HELPERS ────────────────────────────────────────────────────────────────
 function lyt(el) {
-  const cw = cv.width, ch = cv.height;
+  const cw = cv.clientWidth, ch = cv.clientHeight;
   const s  = Math.min(cw / el.naturalWidth, ch / el.naturalHeight) * 0.9;
   const dw = el.naturalWidth * s, dh = el.naturalHeight * s;
   return { s, dw, dh, ox: (cw - dw) / 2, oy: (ch - dh) / 2 };
@@ -520,7 +556,7 @@ function clp(x, y) {
 }
 function badge(text, x, y, color) {
   ctx.save();
-  ctx.font = '500 9px JetBrains Mono, monospace';
+  ctx.font = '500 9px monospace';
   const tw = ctx.measureText(text).width;
   const bx = x - tw / 2 - 5, by = y - 14;
   ctx.fillStyle = color;
@@ -530,12 +566,22 @@ function badge(text, x, y, color) {
 }
 
 // ── RESIZE ─────────────────────────────────────────────────────────────────
-function resize() { cv.width = wrap.clientWidth; cv.height = wrap.clientHeight; redraw(); }
-new ResizeObserver(resize).observe(wrap);
+// Backing store in device pixels, drawing in CSS pixels (sharp on Retina). redraw() calls this,
+// because the pixel ratio can change with no change of size, as between two screens (BC-V1-01).
+let drawnDpr = 0;
+function fitCanvas(dpr) {
+  const w = Math.round(wrap.clientWidth * dpr), h = Math.round(wrap.clientHeight * dpr);
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  drawnDpr = dpr;
+}
+new ResizeObserver(() => redraw()).observe(wrap);
 
 // ── DRAW ───────────────────────────────────────────────────────────────────
 function redraw() {
-  ctx.clearRect(0, 0, cv.width, cv.height);
+  const dpr = window.devicePixelRatio || 1;
+  fitCanvas(dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, cv.clientWidth, cv.clientHeight);
   if (S.active < 0) return;
   const entry = S.imgs[S.active];
   const el    = entry.el;
@@ -549,7 +595,7 @@ function redraw() {
 
   if (entry.label) {
     ctx.save();
-    ctx.font = '600 10px JetBrains Mono, monospace';
+    ctx.font = '600 10px monospace';
     const tw = ctx.measureText(entry.label).width;
     const px = L.ox + 10, py = L.oy + 10, bw = tw + 14, bh = 20;
     ctx.fillStyle = ac;
@@ -568,6 +614,7 @@ function redraw() {
   drawPreview();
   updateHint();
   updateFloatSave();
+  updatePlaceBtn();
 }
 
 function drawDefine(L, ac) {
@@ -581,8 +628,8 @@ function drawDefine(L, ac) {
   const sx = ix * L.s + L.ox, sy = iy * L.s + L.oy, sw = iw * L.s, sh = ih * L.s;
   ctx.save();
   ctx.globalAlpha = .55; ctx.fillStyle = '#000';
-  ctx.beginPath(); ctx.rect(0, 0, cv.width, cv.height);
-  shapePath(ctx, sx, sy, sw, sh, S.shape);
+  ctx.beginPath(); ctx.rect(0, 0, cv.clientWidth, cv.clientHeight);
+  shapePath(ctx, sx, sy, sw, sh, S.shape, false);
   ctx.fill('evenodd'); ctx.globalAlpha = 1;
   ctx.strokeStyle = ac; ctx.lineWidth = 1.5;
   ctx.setLineDash([5, 3]); ctx.lineDashOffset = -S.dash;
@@ -595,8 +642,8 @@ function drawBox(ix, iy, iw, ih, L, ac, ghost) {
   const sx = ix * L.s + L.ox, sy = iy * L.s + L.oy, sw = iw * L.s, sh = ih * L.s;
   ctx.save();
   ctx.globalAlpha = ghost ? .18 : .48; ctx.fillStyle = '#000';
-  ctx.beginPath(); ctx.rect(0, 0, cv.width, cv.height);
-  shapePath(ctx, sx, sy, sw, sh, S.shape);
+  ctx.beginPath(); ctx.rect(0, 0, cv.clientWidth, cv.clientHeight);
+  shapePath(ctx, sx, sy, sw, sh, S.shape, false);
   ctx.fill('evenodd'); ctx.globalAlpha = 1;
   ctx.strokeStyle = ghost ? '#555' : ac; ctx.lineWidth = ghost ? 1 : 1.5;
   if (ghost) ctx.setLineDash([4, 4]);
@@ -617,7 +664,7 @@ function drawBox(ix, iy, iw, ih, L, ac, ghost) {
     const e = S.imgs[S.active];
     if (e.pos) {
       ctx.save();
-      ctx.font = '400 9px JetBrains Mono, monospace';
+      ctx.font = '400 9px monospace';
       const lbl = `${e.pos.x}, ${e.pos.y}`;
       const tw  = ctx.measureText(lbl).width;
       ctx.fillStyle = 'rgba(0,0,0,.72)';
@@ -646,13 +693,13 @@ function drawPreview() {
   const img = S.imgs[S.active];
   const ac  = AC[S.active % AC.length];
   const { w, h } = S.crop;
-  const maxDim = 260;
+  const maxDim = Math.min(260, cv.clientWidth * 0.3);
   const scale  = Math.min(maxDim / w, maxDim / h, 1);
   const pw = Math.round(w * scale), ph = Math.round(h * scale);
   const margin = 14;
   // position above the floatSave button (38px) plus margin
-  const px = cv.width  - pw - margin;
-  const py = cv.height - ph - margin - 46;
+  const px = cv.clientWidth  - pw - margin;
+  const py = cv.clientHeight - ph - margin - 46;
 
   // panel background
   ctx.save();
@@ -664,25 +711,34 @@ function drawPreview() {
   ctx.stroke();
 
   // label
-  ctx.font = '600 9px JetBrains Mono, monospace';
+  ctx.font = '600 9px monospace';
   ctx.fillStyle = ac;
   ctx.fillText('LIVE PREVIEW', px - 3, py - 12);
 
-  // checkered background (shows transparency for non-rect shapes)
+  // background behind the clipped shape: for JPEG the export has no
+  // transparency (BC-2), so preview the actual matte fill it will ship with;
+  // otherwise show a checkerboard as an honest preview of transparency.
   if (S.shape !== 'rect') {
-    const cs = 8;
-    ctx.save();
-    ctx.beginPath();
-    shapePath(ctx, px, py, pw, ph, S.shape);
-    ctx.clip();
-    for (let cy2 = py; cy2 < py + ph; cy2 += cs) {
-      for (let cx2 = px; cx2 < px + pw; cx2 += cs) {
-        ctx.fillStyle = ((Math.floor((cy2 - py) / cs) + Math.floor((cx2 - px) / cs)) % 2 === 0)
-          ? '#2a2a26' : '#1a1a18';
-        ctx.fillRect(cx2, cy2, cs, cs);
+    if (needsMatte(img)) {
+      ctx.save();
+      ctx.fillStyle = S.matte;
+      ctx.fillRect(px, py, pw, ph);
+      ctx.restore();
+    } else {
+      const cs = 8;
+      ctx.save();
+      ctx.beginPath();
+      shapePath(ctx, px, py, pw, ph, S.shape);
+      ctx.clip();
+      for (let cy2 = py; cy2 < py + ph; cy2 += cs) {
+        for (let cx2 = px; cx2 < px + pw; cx2 += cs) {
+          ctx.fillStyle = ((Math.floor((cy2 - py) / cs) + Math.floor((cx2 - px) / cs)) % 2 === 0)
+            ? '#2a2a26' : '#1a1a18';
+          ctx.fillRect(cx2, cy2, cs, cs);
+        }
       }
+      ctx.restore();
     }
-    ctx.restore();
   }
 
   // clipped image
@@ -728,9 +784,19 @@ function roundRect(c, x, y, w, h, r) {
 }
 
 // ── ANIMATE ────────────────────────────────────────────────────────────────
+// BC-11: this used to call redraw() (a full-resolution drawImage of the
+// source photo plus the whole live-preview panel) unconditionally on every
+// animation frame, whether or not anything changed, purely to animate the
+// marching-ants dashed outline. Every action that actually changes what's on
+// screen now calls redraw() itself (see the shape/format/border/crop
+// handlers below), so the loop only needs to keep running while the user is
+// actively drawing, dragging, or resizing a crop box — that's the only time
+// continuous per-frame redraws (and the dash animation) are needed.
 (function loop() {
-  S.dash += 0.2;
-  if (S.active >= 0) redraw();
+  if (S.active >= 0 && (S.drawing || S.drag || S.resizing)) {
+    S.dash += 0.2;
+    redraw();
+  } else if ((window.devicePixelRatio || 1) !== drawnDpr) redraw();   // moved to another screen
   requestAnimationFrame(loop);
 })();
 
@@ -786,15 +852,24 @@ function inBox(sx, sy) {
   return sx >= bx && sx <= bx + bw && sy >= by && sy <= by + bh;
 }
 
-cv.addEventListener('mousedown', e => {
-  if (S.active < 0) return;
+// A point held to the image, so a crop never takes in the margin around it.
+function onImage(p) {
+  const el = S.imgs[S.active].el;
+  return { x: Math.max(0, Math.min(p.x, el.naturalWidth)), y: Math.max(0, Math.min(p.y, el.naturalHeight)) };
+}
+
+cv.addEventListener('pointerdown', e => {
+  if (S.active < 0 || !e.isPrimary || e.button !== 0) return;
+  // Capture: the gesture keeps reporting, and ends, even off the canvas.
+  try { cv.setPointerCapture(e.pointerId); } catch (_) { /* no active pointer (synthetic event) */ }
   const m = mpt(e), ip = s2i(m.x, m.y);
-  if (!S.crop) { S.drawing = true; S.ds = ip; S.dc = ip; return; }
+  if (!S.crop) { S.drawing = true; S.ds = onImage(ip); S.dc = S.ds; return; }
   // Check corner handles first
   const corner = nearCorner(m.x, m.y);
   if (corner) {
     S.resizing = true;
     S.fixedCorner = { x: corner.fx, y: corner.fy };
+    S.ratio = S.crop.w / S.crop.h;   // held for the whole drag, so rounding cannot build up (BC-V1-02)
     cv.style.cursor = corner.cur;
     return;
   }
@@ -811,16 +886,31 @@ cv.addEventListener('mousedown', e => {
   }
 });
 
-cv.addEventListener('mousemove', e => {
+cv.addEventListener('pointermove', e => {
+  if (!e.isPrimary) return;
   const m = mpt(e), ip = s2i(m.x, m.y);
-  if (S.drawing && ip) { S.dc = ip; return; }
+  if (S.drawing && ip) { S.dc = onImage(ip); return; }
   if (S.resizing && ip) {
     const el  = S.imgs[S.active].el;
     const fx  = S.fixedCorner.x, fy = S.fixedCorner.y;
-    const tlx = Math.min(ip.x, fx), tly = Math.min(ip.y, fy);
-    let   nw  = Math.abs(ip.x - fx), nh = Math.abs(ip.y - fy);
-    if (nw < 8) nw = 8;
-    if (nh < 8) nh = 8;
+    // Which side of the fixed corner the pointer is on, so the box's
+    // top-left can be recomputed after an aspect-ratio snap below — using
+    // Math.min(ip.x, fx) directly (as before) breaks once nw/nh no longer
+    // match the raw pointer delta.
+    const dxSign = ip.x >= fx ? 1 : -1, dySign = ip.y >= fy ? 1 : -1;
+    // Never wider or taller than the room beside the fixed corner, so that corner stays put.
+    const maxW = Math.max(1, dxSign > 0 ? el.naturalWidth  - fx : fx);
+    const maxH = Math.max(1, dySign > 0 ? el.naturalHeight - fy : fy);
+    let   nw  = Math.min(maxW, Math.max(8, Math.abs(ip.x - fx)));
+    let   nh  = Math.min(maxH, Math.max(8, Math.abs(ip.y - fy)));
+    if (S.locked && S.crop) {
+      // BC-6: the aspect-ratio lock previously only applied to the W/H
+      // inputs and the initial drag-to-define, not to dragging a corner
+      // handle — the documented primary resize gesture.
+      const r = S.ratio;
+      if (nw / nh > r) nw = nh * r; else nh = nw / r;
+    }
+    const tlx = dxSign > 0 ? fx : fx - nw, tly = dySign > 0 ? fy : fy - nh;
     const cx = Math.max(0, Math.min(tlx, el.naturalWidth  - nw));
     const cy = Math.max(0, Math.min(tly, el.naturalHeight - nh));
     const cw = Math.min(nw, el.naturalWidth  - cx);
@@ -843,22 +933,20 @@ cv.addEventListener('mousemove', e => {
   }
 });
 
-cv.addEventListener('mouseup', e => {
+// The one way a gesture ends: release, cancel or lost capture.
+function endGesture() {
   if (S.drawing) {
     const a = S.ds, b = S.dc;
     let w = Math.round(Math.abs(b.x - a.x)), h = Math.round(Math.abs(b.y - a.y));
     if (w > 4 && h > 4) {
-      if (S.locked && S.crop) {
-        const r = S.crop.w / S.crop.h;
-        if (w / h > r) h = Math.round(w / r); else w = Math.round(h * r);
-      }
       S.crop = { w, h };
       document.getElementById('wIn').value = w;
       document.getElementById('hIn').value = h;
       S.imgs[S.active].pos = { x: Math.round(Math.min(a.x, b.x)), y: Math.round(Math.min(a.y, b.y)) };
       renderThumbs(); updExp(); toast(`Crop set: ${w} × ${h} px`);
     }
-    S.drawing = false; S.ds = null; S.dc = null; return;
+    // BC-11 follow-up: the animation loop only redraws while a gesture is live.
+    S.drawing = false; S.ds = null; S.dc = null; redraw(); return;
   }
   if (S.resizing) {
     S.resizing = false; S.fixedCorner = null;
@@ -866,16 +954,11 @@ cv.addEventListener('mouseup', e => {
     S.imgs.forEach((img, i) => { if (i !== S.active && img.pos) img.pos = clpFor(img.el, img.pos.x, img.pos.y); });
     cv.style.cursor = 'crosshair';
     toast(`Crop resized: ${S.crop.w} × ${S.crop.h} px`);
-    renderThumbs(); updExp(); return;
+    renderThumbs(); updExp(); redraw(); return;
   }
-  if (S.drag) { S.drag = false; cv.style.cursor = 'grab'; renderThumbs(); }
-});
-
-cv.addEventListener('mouseleave', () => {
-  if (S.drawing) { S.drawing = false; S.ds = null; }
-  S.resizing = false; S.fixedCorner = null;
-  S.drag = false; cv.style.cursor = 'crosshair';
-});
+  if (S.drag) { S.drag = false; cv.style.cursor = 'grab'; renderThumbs(); redraw(); }
+}
+['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => cv.addEventListener(t, endGesture));
 
 document.addEventListener('keydown', e => {
   if (S.active < 0) return;
@@ -898,7 +981,15 @@ document.addEventListener('keydown', e => {
       document.getElementById('hIn').value = '';
       toast('Crop cleared — drag to define a new one');
     }
-    renderThumbs(); updExp(); return;
+    renderThumbs(); updExp(); redraw(); return;
+  }
+
+  // Enter: place a crop that has a size but no position yet (BC-9 — the
+  // only other way in is the keyboard-reachable "Place" button).
+  if (e.key === 'Enter' && S.crop && S.imgs[S.active] && !S.imgs[S.active].pos) {
+    e.preventDefault();
+    placeCropCentered();
+    return;
   }
 
   // Arrow nudge
@@ -908,7 +999,7 @@ document.addEventListener('keydown', e => {
   if (!map[e.key]) return; e.preventDefault();
   const p = S.imgs[S.active].pos, [dx, dy] = map[e.key];
   S.imgs[S.active].pos = clp(p.x + dx, p.y + dy);
-  updateCardStatus(S.active); updExp();
+  updateCardStatus(S.active); updExp(); redraw();
 });
 
 // ── CONTROLS ───────────────────────────────────────────────────────────────
@@ -916,14 +1007,54 @@ document.querySelectorAll('.pill[data-s]').forEach(b => {
   b.addEventListener('click', () => {
     document.querySelectorAll('.pill[data-s]').forEach(x => x.classList.remove('on'));
     b.classList.add('on'); S.shape = b.dataset.s;
+    updateMatteRow(); redraw();
   });
+});
+
+function updateMatteRow() {
+  const need = needsMatte() || (S.fmt === 'jpeg' && S.imgs.some(i => padsImage(i)));
+  document.getElementById('matteRow').classList.toggle('show', need);
+  document.getElementById('matteRow').style.display = need ? 'flex' : 'none';
+}
+document.getElementById('matteColor').addEventListener('input', function () {
+  S.matte = this.value;
+  document.getElementById('matteHex').value = this.value;
+  redraw();
+});
+document.getElementById('matteHex').addEventListener('input', function () {
+  if (/^#[0-9a-fA-F]{6}$/.test(this.value)) {
+    S.matte = this.value;
+    document.getElementById('matteColor').value = this.value;
+    redraw();
+  }
 });
 
 document.getElementById('lockBtn').addEventListener('click', () => {
   S.locked = !S.locked;
-  document.getElementById('lockBtn').classList.toggle('on', S.locked);
+  const btn = document.getElementById('lockBtn');
+  btn.classList.toggle('on', S.locked);
+  btn.setAttribute('aria-pressed', String(S.locked));
   toast(S.locked ? 'Aspect ratio locked' : 'Aspect ratio unlocked');
 });
+
+// BC-9: keyboard-only users had no way to place a crop at all — img.pos
+// stayed null until a canvas mousedown, and both arrow-key nudging and
+// export are gated on pos already being set. This button (and the Enter-key
+// shortcut below) place the crop centered on the image so keyboard users can
+// reach a finished export.
+document.getElementById('placeBtn').addEventListener('click', placeCropCentered);
+function placeCropCentered() {
+  if (S.active < 0 || !S.crop || S.imgs[S.active].pos) return;
+  const el = S.imgs[S.active].el;
+  S.imgs[S.active].pos = clpFor(el, (el.naturalWidth - S.crop.w) / 2, (el.naturalHeight - S.crop.h) / 2);
+  renderThumbs(); updExp(); redraw();
+  toast('Crop placed at center — arrow keys to nudge');
+}
+function updatePlaceBtn() {
+  const btn = document.getElementById('placeBtn');
+  if (!btn) return;
+  btn.style.display = (S.active >= 0 && S.crop && !S.imgs[S.active]?.pos) ? 'inline-block' : 'none';
+}
 
 document.getElementById('wIn').addEventListener('input', function() {
   if (!S.locked || !S.crop) return;
@@ -936,13 +1067,28 @@ document.getElementById('hIn').addEventListener('input', function() {
   if (h > 0) document.getElementById('wIn').value = Math.round(h * (S.crop.w / S.crop.h));
 });
 
+// Hard ceiling regardless of image size — well under browser canvas limits
+// (~65535px/side, ~268 Mpx area in Chrome) so toDataURL/toBlob never
+// silently fail on an oversized crop (BC-3).
+const MAX_CROP_DIM = 16384;
+
 document.getElementById('applyBtn').addEventListener('click', () => {
-  const w = parseInt(document.getElementById('wIn').value);
-  const h = parseInt(document.getElementById('hIn').value);
-  if (!w || !h || w < 1 || h < 1) { toast('Enter valid W and H values'); return; }
+  const wReq = parseInt(document.getElementById('wIn').value);
+  const hReq = parseInt(document.getElementById('hIn').value);
+  if (!wReq || !hReq || wReq < 1 || hReq < 1) { toast('Enter valid W and H values'); return; }
+  let w = Math.min(wReq, MAX_CROP_DIM), h = Math.min(hReq, MAX_CROP_DIM);
+  if (S.active >= 0) {
+    const el = S.imgs[S.active].el;
+    w = Math.min(w, el.naturalWidth);
+    h = Math.min(h, el.naturalHeight);
+  }
+  const clamped = w !== wReq || h !== hReq;
   S.crop = { w, h };
+  document.getElementById('wIn').value = w;
+  document.getElementById('hIn').value = h;
   S.imgs.forEach(i => { if (i.pos) i.pos = clpFor(i.el, i.pos.x, i.pos.y); });
-  updExp(); renderThumbs(); toast(`Crop: ${w} × ${h} px`);
+  updExp(); renderThumbs(); redraw();
+  toast(clamped ? `Crop clamped to ${w} × ${h} px (image/size limit)` : `Crop: ${w} × ${h} px`);
 });
 ['wIn', 'hIn'].forEach(id =>
   document.getElementById(id).addEventListener('keydown', e => {
@@ -952,20 +1098,28 @@ document.getElementById('applyBtn').addEventListener('click', () => {
 
 document.getElementById('resetBtn').addEventListener('click', () => {
   S.imgs.forEach(i => i.pos = null);
-  renderThumbs(); updExp(); toast('All positions cleared');
+  renderThumbs(); updExp(); redraw(); toast('All positions cleared');
 });
 
 document.getElementById('copyAllBtn').addEventListener('click', () => {
   if (S.active < 0 || !S.imgs[S.active].pos) { toast('Position the active image first'); return; }
   if (!S.crop) { toast('Define a crop size first'); return; }
   const src = S.imgs[S.active].pos;
-  let count = 0;
+  let count = 0, smaller = 0;
   S.imgs.forEach((img, i) => {
     if (i === S.active) return;
     img.pos = clpFor(img.el, src.x, src.y);
+    // BC-10: a crop bigger than one of the batch's images can't be
+    // satisfied by clamping position alone — it will pad (transparent in
+    // PNG/WebP, matte-filled in JPEG). Warn rather than let that happen
+    // silently.
+    if (img.el.naturalWidth < S.crop.w || img.el.naturalHeight < S.crop.h) smaller++;
     count++;
   });
-  renderThumbs(); updExp(); toast(`Position copied to ${count} image${count !== 1 ? 's' : ''}`);
+  renderThumbs(); updExp(); redraw();
+  toast(smaller > 0
+    ? `Copied to ${count} image${count !== 1 ? 's' : ''} — ${smaller} smaller than the crop and will be padded`
+    : `Position copied to ${count} image${count !== 1 ? 's' : ''}`);
 });
 
 document.querySelectorAll('.fmt-btn').forEach(b => {
@@ -973,6 +1127,7 @@ document.querySelectorAll('.fmt-btn').forEach(b => {
     document.querySelectorAll('.fmt-btn').forEach(x => x.classList.remove('on'));
     b.classList.add('on'); S.fmt = b.dataset.f;
     document.getElementById('qRow').classList.toggle('show', S.fmt !== 'png' && S.fmt !== 'svg');
+    updateMatteRow(); redraw();
   });
 });
 
@@ -980,27 +1135,31 @@ document.querySelectorAll('.fmt-btn').forEach(b => {
 document.getElementById('brdOn').addEventListener('change', function () {
   S.border.on = this.checked;
   document.getElementById('brdControls').style.display = this.checked ? 'flex' : 'none';
+  redraw();
 });
 document.getElementById('brdW').addEventListener('input', function () {
   S.border.w = parseInt(this.value);
   document.getElementById('brdWVal').textContent = this.value + 'px';
   const pct = Math.round((this.value - 1) / 39 * 100) + '%';
   this.style.setProperty('--v', pct);
+  redraw();
 });
 document.getElementById('brdColor').addEventListener('input', function () {
   S.border.color = this.value;
   document.getElementById('brdHex').value = this.value;
+  redraw();
 });
 document.getElementById('brdHex').addEventListener('input', function () {
   if (/^#[0-9a-fA-F]{6}$/.test(this.value)) {
     S.border.color = this.value;
     document.getElementById('brdColor').value = this.value;
+    redraw();
   }
 });
 document.querySelectorAll('.pill[data-bs]').forEach(b => {
   b.addEventListener('click', () => {
     document.querySelectorAll('.pill[data-bs]').forEach(x => x.classList.remove('on'));
-    b.classList.add('on'); S.border.style = b.dataset.bs;
+    b.classList.add('on'); S.border.style = b.dataset.bs; redraw();
   });
 });
 
@@ -1012,28 +1171,55 @@ function setQ(v) {
 setQ(92);
 
 // ── FILE LOADING ────────────────────────────────────────────────────────────
-function addFiles(files) {
-  let skipped = 0;
-  Array.from(files).forEach(f => {
-    if (!f.type.startsWith('image/')) { skipped++; return; }
+let loadQueue = Promise.resolve();
+
+// PNG files store their bit depth at byte 24; canvas export is always 8-bit.
+async function is16BitPng(file) {
+  const b = new Uint8Array(await file.slice(0, 25).arrayBuffer());
+  return b[0] === 0x89 && b[1] === 0x50 && b[24] === 16;
+}
+
+function readImage(f) {
+  return new Promise(resolve => {
+    const fail = msg => { toast(msg); resolve(null); };
     const r = new FileReader();
-    r.onerror = () => toast(`Failed to read: ${f.name}`);
+    r.onerror = () => fail(`Failed to read: ${f.name}`);
     r.onload = ev => {
       const img = new Image();
-      img.onerror = () => toast(`Failed to load: ${f.name}`);
-      img.onload = () => {
-        const lbl = f.name.replace(/\.[^.]+$/, '');
-        S.imgs.push({ el: img, name: f.name, label: lbl, pos: null });
-        if (S.active < 0) {
-          S.active = 0;
-          document.getElementById('empty').style.display = 'none';
-          resize();
-        }
-        renderThumbs(); updExp();
-      };
+      img.onerror = () => fail(/\.tiff?$/i.test(f.name)
+        ? `${f.name}: this browser cannot open TIFF. Convert it to PNG first.`
+        : `Failed to load: ${f.name}`);
+      img.onload = () => resolve(img);
       img.src = ev.target.result;
     };
     r.readAsDataURL(f);
+  });
+}
+
+let warned16 = false;
+// Files are read in parallel but listed in natural name order (plate_2 before plate_10).
+function addFiles(files) {
+  const all = Array.from(files);
+  const images = all.filter(f => f.type.startsWith('image/'))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  const skipped = all.length - images.length;
+  images.forEach(f => {
+    const loading = readImage(f);
+    loadQueue = loadQueue.then(async () => {
+      const img = await loading;
+      if (!img) return;
+      S.imgs.push({ el: img, name: f.name, label: f.name.replace(/\.[^.]+$/, ''), pos: null });
+      if (S.active < 0) {
+        S.active = 0;
+        document.getElementById('empty').style.display = 'none';
+        redraw();
+      }
+      renderThumbs(); updExp();
+      if (!warned16 && await is16BitPng(f)) {
+        warned16 = true;
+        toast(`${f.name} is 16-bit; exports are 8-bit. Do not measure intensities on them.`);
+      }
+    }).catch(e => { console.error(e); toast(`Failed to load: ${f.name}`); });
   });
   if (skipped > 0) setTimeout(() => toast(`Skipped ${skipped} non-image file${skipped !== 1 ? 's' : ''}`), 300);
 }
@@ -1043,12 +1229,12 @@ function onDragLeave(e) { document.getElementById('dropOv').style.display = 'non
 function onDrop(e) { e.preventDefault(); document.getElementById('dropOv').style.display = 'none'; addFiles(e.dataTransfer.files); }
 
 // ── BORDER DRAW (shared canvas helper) ─────────────────────────────────────
-function applyBorder(cx, w, h) {
-  const b = S.border;
+function applyBorder(cx, w, h, cfg = S) {
+  const b = cfg.border;
   if (!b.on || !b.w) return;
   cx.save();
-  shapePath(cx, 0, 0, w, h, S.shape); cx.clip();   // clip so stroke stays inside
-  shapePath(cx, 0, 0, w, h, S.shape);
+  shapePath(cx, 0, 0, w, h, cfg.shape); cx.clip();   // clip so stroke stays inside
+  shapePath(cx, 0, 0, w, h, cfg.shape);
   cx.strokeStyle = b.color;
   if (b.style === 'glow') {
     cx.lineWidth   = b.w;
@@ -1063,69 +1249,115 @@ function applyBorder(cx, w, h) {
   cx.restore();
 }
 
-// ── SVG HELPERS ─────────────────────────────────────────────────────────────
-function svgShape(w, h, shape) {
-  const r = Math.max(4, Math.min(w, h) * 0.15);
-  switch (shape) {
-    case 'rounded':  return `<rect x="0" y="0" width="${w}" height="${h}" rx="${r}" ry="${r}"/>`;
-    case 'ellipse':  return `<ellipse cx="${w/2}" cy="${h/2}" rx="${w/2}" ry="${h/2}"/>`;
-    case 'triangle': return `<polygon points="${w/2},0 ${w},${h} 0,${h}"/>`;
-    case 'diamond':  return `<polygon points="${w/2},0 ${w},${h/2} ${w/2},${h} 0,${h/2}"/>`;
-    default:         return `<rect x="0" y="0" width="${w}" height="${h}"/>`;
-  }
-}
-
-function buildSVG(img) {
-  const { w, h } = S.crop;
-  const b = S.border;
-  const shape  = svgShape(w, h, S.shape);
-  const dataUrl = img.el.src;
-
-  let glowFilter = '', borderEl = '';
-  if (b.on && b.w > 0) {
-    const bw  = b.style === 'glow' ? b.w : b.w * 2;
-    const da  = b.style === 'dashed' ? `stroke-dasharray="${b.w * 4} ${b.w * 2}"` :
-                b.style === 'dotted' ? `stroke-dasharray="${b.w * 0.5} ${b.w * 2}"` : '';
-    const flt = b.style === 'glow'   ? `filter="url(#glow)"` : '';
-    if (b.style === 'glow')
-      glowFilter = `<filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
-        <feGaussianBlur in="SourceGraphic" stdDeviation="${b.w * 2.5}"/>
-      </filter>`;
-    // Clip border stroke to inside shape
-    borderEl = `<g clip-path="url(#crop)">${shape.replace('/>', ` fill="none" stroke="${b.color}" stroke-width="${bw}" ${da} ${flt}/>`)}</g>`;
-  }
-
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
-     width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
-  <defs>
-    <clipPath id="crop">${shape}</clipPath>
-    ${glowFilter}
-  </defs>
-  <image href="${dataUrl}" x="${-img.pos.x}" y="${-img.pos.y}"
-         width="${img.el.naturalWidth}" height="${img.el.naturalHeight}"
-         clip-path="url(#crop)" preserveAspectRatio="none"/>
-  ${borderEl}
-</svg>`;
-}
-
-// ── CROP CANVAS (shared by single + ZIP export) ─────────────────────────────
-function cropCanvas(img) {
-  const { w, h } = S.crop;
+// ── CROP CANVAS (shared by single + ZIP + SVG export) ───────────────────────
+// `matte`, when given, is filled across the whole w×h canvas *before* the
+// shape clip is applied, so pixels outside the crop shape come out as that
+// solid color instead of transparent black once serialised to a format with
+// no alpha channel (JPEG) — see BC-2. Pass null/undefined to keep the area
+// outside the shape transparent (PNG/WebP/SVG).
+function cropCanvas(img, matte, cfg = S) {
+  const { w, h } = cfg.crop;
   const c  = document.createElement('canvas'); c.width = w; c.height = h;
   const cx = c.getContext('2d');
   cx.imageSmoothingEnabled = true; cx.imageSmoothingQuality = 'high';
-  cx.save(); shapePath(cx, 0, 0, w, h, S.shape); cx.clip();
+  if (matte) { cx.fillStyle = matte; cx.fillRect(0, 0, w, h); }
+  cx.save(); shapePath(cx, 0, 0, w, h, cfg.shape); cx.clip();
   cx.drawImage(img.el, -img.pos.x, -img.pos.y, img.el.naturalWidth, img.el.naturalHeight);
   cx.restore();
-  applyBorder(cx, w, h);
+  applyBorder(cx, w, h, cfg);
   return c;
 }
 
-function getFilename(img, i, prefix) {
-  const safe = (img.label || `image_${i + 1}`).replace(/[^a-zA-Z0-9_\-]/g, '_');
-  const ext  = { png: 'png', jpeg: 'jpg', webp: 'webp', svg: 'svg' }[S.fmt];
-  return (prefix ? prefix + '_' : '') + safe + '.' + ext;
+// Whether the current export needs an opaque background matte instead of
+// transparency — true only for JPEG with a non-rectangular shape, since JPEG
+// has no alpha channel (BC-2).
+function needsMatte(img, cfg = S) {
+  return cfg.fmt === 'jpeg' && (cfg.shape !== 'rect' || Boolean(img && padsImage(img, cfg)));
+}
+
+// True when the crop is larger than this image, so the export has empty padding.
+function padsImage(img, cfg = S) {
+  return Boolean(cfg.crop && (img.el.naturalWidth < cfg.crop.w || img.el.naturalHeight < cfg.crop.h));
+}
+
+// ── SVG EXPORT ───────────────────────────────────────────────────────────────
+// The exported SVG embeds only the already-cropped, already-bordered raster
+// (produced by the same cropCanvas() used for PNG/JPEG/WebP), not the
+// original source image. Embedding the original file here previously shipped
+// every pixel outside the crop plus the original EXIF/GPS metadata inside a
+// file that looked like a crop — see BC-1. This forfeits "true vector" SVG,
+// but the payload was always a raster wrapped in an SVG container; it never
+// actually was vector art.
+function buildSVG(img, cfg = S) {
+  const { w, h } = cfg.crop;
+  const matte = needsMatte(img, cfg) ? cfg.matte : null;
+  const dataUrl = cropCanvas(img, matte, cfg).toDataURL('image/png');
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
+  <image href="${dataUrl}" x="0" y="0" width="${w}" height="${h}"/>
+</svg>`;
+}
+
+// Keep letters in any alphabet and symbols such as + and °; replace only what file
+// systems forbid (and spaces), so strain names like ΔlacZ keep their meaning.
+function safeName(s) {
+  const n = String(s).normalize('NFC').replace(/[\/\\:*?"<>|\u0000-\u001f\u007f\s]/g, '_')
+    .replace(/^\./, '_').replace(/\.+$/, '');
+  return /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(n) ? '_' + n : n;
+}
+function getFilename(img, i, prefix, fmt = S.fmt) {
+  const safe = safeName(img.label || `image_${i + 1}`) || `image_${i + 1}`;
+  const ext  = { png: 'png', jpeg: 'jpg', webp: 'webp', svg: 'svg' }[fmt];
+  return (prefix ? safeName(prefix) + '_' : '') + safe + '.' + ext;
+}
+
+// Given a desired filename and a Set of names already used in this export,
+// return a name guaranteed not to collide, suffixing "_2", "_3", … before the
+// extension (BC-4). Compared without case: macOS and Windows treat Plate_A and
+// plate_a as the same file.
+function uniqueName(fname, used) {
+  const taken = new Set(Array.from(used, u => u.toLowerCase()));
+  if (!taken.has(fname.toLowerCase())) { used.add(fname); return fname; }
+  const dot  = fname.lastIndexOf('.');
+  const base = dot >= 0 ? fname.slice(0, dot) : fname;
+  const ext  = dot >= 0 ? fname.slice(dot) : '';
+  let n = 2, candidate;
+  do { candidate = `${base}_${n}${ext}`; n++; } while (taken.has(candidate.toLowerCase()));
+  used.add(candidate);
+  return candidate;
+}
+
+// crops.csv: where every exported file came from.
+function cropsCsv(rows) {
+  const head = ['file', 'source_name', 'x', 'y', 'w', 'h', 'source_w', 'source_h', 'shape', 'format', 'padded', 'batchcrop_version'];
+  const field = v => {
+    let t = String(v);
+    if (typeof v === 'string' && /^[=+@\t\r-]/.test(t)) t = "'" + t;   // not a spreadsheet formula
+    return /[",\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+  };
+  return [head, ...rows].map(r => r.map(field).join(',')).join('\n') + '\n';
+}
+
+// Wraps canvas.toBlob in a Promise so export code can `await` it instead of
+// buffering base64 strings (BC-5).
+function canvasToBlob(canvas, mime, q) {
+  return new Promise(resolve => canvas.toBlob(resolve, mime, q));
+}
+
+// Shared download trigger for every export path (single PNG/JPEG/WebP, single
+// SVG, and the ZIP). Appends the link to the document before clicking (some
+// browsers require this) and delays revokeObjectURL well past the click so
+// the download isn't racing the URL's revocation (BC-8).
+function downloadBlob(blob, fname, opts = {}) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = fname;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+  if (!opts.silent) toast(`↓ ${fname}`);
 }
 
 // ── SINGLE IMAGE EXPORT ─────────────────────────────────────────────────────
@@ -1133,20 +1365,21 @@ function exportSingle(img, i) {
   if (!img.pos || !S.crop) return;
   const prefix = document.getElementById('preIn').value.trim();
   const fname  = getFilename(img, i, prefix);
+  const note   = padsImage(img) ? ' (padded: image is smaller than the crop)' : '';
   if (S.fmt === 'svg') {
     const blob = new Blob([buildSVG(img)], { type: 'image/svg+xml' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob); a.download = fname;
-    a.click(); URL.revokeObjectURL(a.href);
-    toast(`↓ ${fname}`); return;
+    downloadBlob(blob, fname, { silent: true });
+    toast(`↓ ${fname}${note}`);
+    return;
   }
-  const mime = { png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp' }[S.fmt];
-  const q    = S.fmt === 'png' ? undefined : S.q;
-  cropCanvas(img).toBlob(blob => {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob); a.download = fname;
-    a.click(); URL.revokeObjectURL(a.href);
-    toast(`↓ ${fname}`);
+  const mime  = { png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp' }[S.fmt];
+  const q     = S.fmt === 'png' ? undefined : S.q;
+  const matte = needsMatte(img) ? S.matte : null;
+  cropCanvas(img, matte).toBlob(blob => {
+    // A browser that cannot encode the format hands back PNG instead: never save that under a wrong name.
+    if (!blob || blob.type !== mime) { toast(`Failed to encode ${fname} — try PNG or a smaller crop`); return; }
+    downloadBlob(blob, fname, { silent: true });
+    toast(`↓ ${fname}${note}`);
   }, mime, q);
 }
 
@@ -1154,35 +1387,70 @@ function exportSingle(img, i) {
 async function doExport() {
   if (!S.crop) return;
   const btn = document.getElementById('expBtn');
-  btn.innerHTML = '<span>Exporting…</span>'; btn.disabled = true;
-  const zip    = new JSZip();
-  const prefix = document.getElementById('preIn').value.trim();
-  let count = 0;
+  if (btn.disabled) return;
+  btn.disabled = true;
+  // Copy everything that shapes the output now: edits made while exporting do not change the batch.
+  const cfg = { crop: { ...S.crop }, shape: S.shape, fmt: S.fmt, matte: S.matte, q: S.q, border: { ...S.border } };
+  const batch = S.imgs.map((img, i) => img.pos && { el: img.el, name: img.name, label: img.label, pos: { ...img.pos }, i }).filter(Boolean);
+  try {
+    const zip     = new JSZip();
+    const prefix  = document.getElementById('preIn').value.trim();
+    const used    = new Set(['crops.csv']);
+    const rows    = [];
+    let renamed = 0, failed = 0, done = 0, padded = 0;
 
-  for (let i = 0; i < S.imgs.length; i++) {
-    const img = S.imgs[i]; if (!img.pos) continue;
-    const fname = getFilename(img, i, prefix);
-    if (S.fmt === 'svg') {
-      zip.file(fname, buildSVG(img));
-    } else {
-      const mime = { png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp' }[S.fmt];
-      const q    = S.fmt === 'png' ? undefined : S.q;
-      const b64  = cropCanvas(img).toDataURL(mime, q).split(',')[1];
-      zip.file(fname, b64, { base64: true });
+    for (const img of batch) {
+      btn.innerHTML = `<span>Exporting… ${done}/${batch.length}</span>`;
+      const rawName = getFilename(img, img.i, prefix, cfg.fmt);
+      const fname   = uniqueName(rawName, used);
+      const pads    = padsImage(img, cfg);
+      let data;
+      if (cfg.fmt === 'svg') {
+        data = buildSVG(img, cfg);
+      } else {
+        const mime  = { png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp' }[cfg.fmt];
+        const q     = cfg.fmt === 'png' ? undefined : cfg.q;
+        const matte = needsMatte(img, cfg) ? cfg.matte : null;
+        // toBlob (not toDataURL) avoids a base64 copy of every crop in memory (BC-5);
+        // it resolves null when the canvas is too large to encode (BC-3).
+        const blob = await canvasToBlob(cropCanvas(img, matte, cfg), mime, q);
+        data = blob && blob.type === mime ? blob : null;
+      }
+      if (!data) failed++;
+      else {
+        zip.file(fname, data);
+        if (fname !== rawName) renamed++;
+        if (pads) padded++;
+        rows.push([fname, img.name, img.pos.x, img.pos.y, cfg.crop.w, cfg.crop.h,
+          img.el.naturalWidth, img.el.naturalHeight, cfg.shape, cfg.fmt, pads ? 'yes' : 'no', APP_VERSION]);
+      }
+      done++;
+      // Yield so the tab stays responsive and the counter repaints (BC-5).
+      await new Promise(r => setTimeout(r, 0));
     }
-    count++;
+    zip.file('crops.csv', cropsCsv(rows));
+
+    // Already-compressed raster formats gain essentially nothing from DEFLATE (BC-5).
+    const compression = cfg.fmt === 'svg' ? 'DEFLATE' : 'STORE';
+    const blob = await zip.generateAsync({
+      type: 'blob', compression,
+      compressionOptions: compression === 'DEFLATE' ? { level: 6 } : undefined,
+    });
+    downloadBlob(blob, (prefix ? safeName(prefix) : 'BatchCrop') + '_export.zip', { silent: true });
+
+    const parts = [`✓ Exported ${rows.length} image${rows.length !== 1 ? 's' : ''}`];
+    if (padded)  parts.push(`${padded} padded (smaller than the crop)`);
+    if (renamed) parts.push(`${renamed} renamed to avoid duplicate filenames`);
+    if (failed)  parts.push(`${failed} failed to encode and were skipped`);
+    toast(parts.join(' — '));
+  } catch (err) {
+    console.error(err);
+    toast(`Export failed: ${err.message}`);
+  } finally {
+    btn.innerHTML = `<span>↓ Export ZIP</span><span class="badge" id="rdyBadge">0 ready</span>`;
+    btn.disabled = false;
+    updExp();
   }
-
-  const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 1 } });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = (prefix || 'BatchCrop') + '_export.zip';
-  a.click(); URL.revokeObjectURL(a.href);
-
-  toast(`✓ Exported ${count} image${count !== 1 ? 's' : ''}`);
-  const n = S.imgs.filter(i => i.pos).length;
-  btn.innerHTML = `<span>↓ Export ZIP</span><span class="badge" id="rdyBadge">${n} ready</span>`;
-  btn.disabled = false;
 }
 
 // ── SET ACTIVE IMAGE (no DOM rebuild) ──────────────────────────────────────
@@ -1217,16 +1485,18 @@ function renderThumbs() {
     const d  = document.createElement('div');
     d.className = 'ic' + (i === S.active ? ' on' : '');
     d.style.borderLeftColor = ac;
+    d.setAttribute('role', 'listitem');
     d.onclick = () => setActive(i);
 
     const th = document.createElement('img');
-    th.className = 'ic-img'; th.src = img.el.src;
+    th.className = 'ic-img'; th.src = img.el.src; th.alt = '';
     th.onclick = e => { e.stopPropagation(); setActive(i); };
 
     const body = document.createElement('div'); body.className = 'ic-body';
 
     const ni = document.createElement('input');
     ni.className = 'ic-name'; ni.value = img.label; ni.placeholder = 'Label this image…';
+    ni.setAttribute('aria-label', `Label for ${img.name} (used as the exported filename)`);
     ni.addEventListener('focus',  () => ni.style.borderColor = ac);
     ni.addEventListener('blur',   () => ni.style.borderColor = 'transparent');
     ni.addEventListener('input',  () => { img.label = ni.value; });
@@ -1243,6 +1513,8 @@ function renderThumbs() {
     stxt.textContent = img.pos ? 'Positioned' : 'Not placed';
     if (img.pos) stxt.style.color = ac;
     st.append(dot, stxt);
+    const pad = document.createElement('div'); pad.className = 'ic-pad';
+    pad.textContent = padsImage(img) ? 'Smaller than the crop: will be padded' : '';
 
     const co = document.createElement('div'); co.className = 'ic-pos';
     co.textContent = img.pos ? `x:${img.pos.x}  y:${img.pos.y}` : '';
@@ -1251,23 +1523,26 @@ function renderThumbs() {
 
     const dlBtn = document.createElement('button'); dlBtn.className = 'ic-dl';
     dlBtn.textContent = '↓ Save'; dlBtn.disabled = !img.pos || !S.crop;
+    dlBtn.setAttribute('aria-label', `Save crop for ${img.label || img.name}`);
     dlBtn.onclick = e => { e.stopPropagation(); exportSingle(img, i); };
 
     const rm = document.createElement('button'); rm.className = 'ic-rm'; rm.innerHTML = '&times;';
+    rm.setAttribute('aria-label', `Remove ${img.label || img.name}`);
     rm.onclick = e => {
       e.stopPropagation();
       S.imgs.splice(i, 1);
+      if (i < S.active) S.active--;   // the selected image stays selected
       if (S.active >= S.imgs.length) S.active = S.imgs.length - 1;
       if (!S.imgs.length) {
         S.active = -1;
         document.getElementById('empty').style.display = '';
-        ctx.clearRect(0, 0, cv.width, cv.height);
+        ctx.clearRect(0, 0, cv.clientWidth, cv.clientHeight);
       }
-      renderThumbs(); updExp();
+      renderThumbs(); updExp(); redraw();
     };
 
     actions.append(dlBtn, rm);
-    body.append(ni, dm, st, co, actions);
+    body.append(ni, dm, st, pad, co, actions);
     d.append(th, body);
     list.appendChild(d);
   });
@@ -1280,6 +1555,11 @@ function updExp() {
   btn.disabled = !n || !S.crop;
   const badge = document.getElementById('rdyBadge');
   if (badge) badge.textContent = n + ' ready';
+  document.querySelectorAll('.ic').forEach((c, idx) => {
+    const note = c.querySelector('.ic-pad');
+    if (note && S.imgs[idx]) note.textContent = padsImage(S.imgs[idx]) ? 'Smaller than the crop: will be padded' : '';
+  });
+  updateMatteRow();
   // refresh per-card save buttons
   document.querySelectorAll('.ic-dl').forEach((b, idx) => {
     b.disabled = !S.imgs[idx]?.pos || !S.crop;
@@ -1296,7 +1576,13 @@ function toast(msg) {
 
 // ── INIT ────────────────────────────────────────────────────────────────────
 document.getElementById('empty').style.display = 'flex';
-resize(); updExp();
+// Safari cannot encode WebP and would write PNG data into a .webp file.
+if (!document.createElement('canvas').toDataURL('image/webp').startsWith('data:image/webp')) {
+  const b = document.querySelector('.fmt-btn[data-f="webp"]');
+  b.disabled = true; b.style.opacity = '.35';
+  b.title = 'This browser cannot write WebP files';
+}
+redraw(); updExp();
 </script>
 </body>
 </html>

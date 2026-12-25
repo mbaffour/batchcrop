@@ -1,0 +1,204 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>harness</title></head>
+<body style="margin:0">
+<iframe id="app" src="/index.html" style="width:1280px;height:800px;border:0"></iframe>
+<script>
+// Drives the real, unmodified page in an iframe: files through the file input,
+// gestures as pointer events on the canvas, downloads captured from the anchor.
+const frame = document.getElementById('app');
+frame.addEventListener('load', async () => {
+  const results = [];
+  const record = (name, pass, detail) => { results.push({ name, pass: !!pass, detail: String(detail ?? '') }); document.title = 'PART:' + JSON.stringify(results); };
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const until = async cond => { for (let i = 0; i < 3000 && !cond(); i++) await sleep(20); return cond(); };
+  try {
+    const w = frame.contentWindow, d = w.document, $ = id => d.getElementById(id);
+    const cv = $('cv');
+    const blobs = [], saved = [];
+    const realURL = w.URL.createObjectURL.bind(w.URL);
+    w.URL.createObjectURL = b => { blobs.push(b); return realURL(b); };
+    w.HTMLAnchorElement.prototype.click = function () { saved.push(this.download); };
+
+    const png = (name, wpx, hpx) => new Promise(res => {
+      const c = d.createElement('canvas'); c.width = wpx; c.height = hpx;
+      const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, wpx, hpx);
+      c.toBlob(b => res(new w.File([b], name, { type: 'image/png' })), 'image/png');
+    });
+    const add = async files => {
+      const dt = new w.DataTransfer(); files.forEach(f => dt.items.add(f));
+      $('fileIn').files = dt.files;
+      $('fileIn').dispatchEvent(new w.Event('change'));
+    };
+    const names = () => [...d.querySelectorAll('.ic-name')].map(i => i.value);
+    const activeName = () => d.querySelector('.ic.on .ic-name')?.value;
+    const pe = (type, x, y) => cv.dispatchEvent(new w.PointerEvent(type, { clientX: x, clientY: y, isPrimary: true, button: 0, bubbles: true }));
+    // Image-space point to page point, for the active image of the given size.
+    const pt = (wpx, hpx, ix, iy) => {
+      const L = w.lyt({ naturalWidth: wpx, naturalHeight: hpx }), r = cv.getBoundingClientRect();
+      return [ix * L.s + L.ox + r.left, iy * L.s + L.oy + r.top];
+    };
+    const drag = (from, to) => { pe('pointerdown', ...from); pe('pointermove', ...to); pe('pointerup', ...to); };
+    const size = () => `${$('wIn').value}x${$('hIn').value}`;
+    const pos = () => d.querySelector('.ic.on .ic-pos').textContent;
+
+    // Load in a deliberately scrambled order, with a big first file so it decodes last.
+    const files = [await png('img_10.png', 400, 300), await png('img_1.png', 400, 300), await png('img_2.png', 3000, 2000)];
+    for (let i = 3; i <= 9; i++) files.push(await png(`img_${i}.png`, 400, 300));
+    for (let i = 11; i <= 30; i++) files.push(await png(`img_${i}.png`, 400, 300));
+    await add(files);
+    await until(() => names().length === 30);
+    record('BC-R1-05: images are listed in natural name order', names().join() === Array.from({ length: 30 }, (_, i) => `img_${i + 1}`).join(), names().join());
+
+    const cards = [...d.querySelectorAll('.ic')];
+    record('BC-R1-01: cards are not squashed with 30 images', cards.every(c => c.scrollHeight <= c.clientHeight + 1 && c.clientHeight > 100), cards[0].clientHeight + '/' + cards[0].scrollHeight);
+    record('BC-R1-08: the file input can take focus', ($('fileIn').focus(), d.activeElement === $('fileIn')));
+    $('fileIn').blur();
+    record('BC-R1-15: canvas backing store follows the device pixel ratio', cv.width === Math.round(cv.clientWidth * w.devicePixelRatio), cv.width + '/' + cv.clientWidth + ' dpr ' + w.devicePixelRatio);
+
+    // BC-V1-01: the pixel ratio changes with no change of size, as between two screens.
+    const ratio = w.devicePixelRatio, screens = [];
+    for (const r of [1, 3, ratio]) {
+      Object.defineProperty(w, 'devicePixelRatio', { value: r, configurable: true });
+      const fits = () => cv.width === Math.round(cv.clientWidth * r) && cv.height === Math.round(cv.clientHeight * r);
+      for (let k = 0; k < 100 && !fits(); k++) await sleep(20);   // no redraw is asked for: the page must notice
+      screens.push(fits());
+    }
+    record('BC-V1-01: the canvas follows a pixel ratio that changes without a resize', screens.every(Boolean), screens.join());
+
+    // Draw from the margin: the crop stops at the image edge.
+    drag(pt(400, 300, -15, -12), pt(400, 300, 200, 150));
+    record('BC-R1-03: a crop drawn from the margin stops at the image edge', size() === '200x150' && /x:0\s+y:0/.test(pos()), size() + ' ' + pos());
+
+    // Kept area stays bright, discarded area is dimmed, for every shape.
+    const dpr = w.devicePixelRatio;
+    const red = (ix, iy) => { const r = cv.getBoundingClientRect(), [x, y] = pt(400, 300, ix, iy);
+      return cv.getContext('2d').getImageData(Math.round((x - r.left) * dpr), Math.round((y - r.top) * dpr), 1, 1).data[0]; };
+    for (const shape of ['rect', 'rounded', 'ellipse', 'triangle', 'diamond']) {
+      d.querySelector(`.pill[data-s="${shape}"]`).click();
+      const inside = red(100, 90), outside = red(300, 250);
+      record(`BC-R1-02: ${shape}: inside is bright, outside dimmed`, inside > 240 && outside < 180, inside + ' / ' + outside);
+    }
+    d.querySelector('.pill[data-s="rect"]').click();
+
+    // Resize: overshooting the edge must not move the anchored corner.
+    $('wIn').value = '100'; $('hIn').value = '50'; $('applyBtn').click();
+    w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape' }));
+    $('placeBtn').click();                                   // centred at (150,125)
+    drag(pt(400, 300, 250, 175), pt(400, 300, 430, 175));    // lower-right corner past the edge
+    record('BC-R1-10: the fixed corner does not slide', size() === '250x50' && /x:150\s+y:125/.test(pos()), size() + ' ' + pos());
+
+    // BC-V1-02: with the lock on, one drag that shrinks and grows again keeps the starting ratio.
+    $('resetBtn').click();
+    $('wIn').value = '200'; $('hIn').value = '130'; $('applyBtn').click(); $('placeBtn').click();   // at (100,85)
+    $('lockBtn').click();
+    pe('pointerdown', ...pt(400, 300, 300, 215));
+    for (const [x, y] of [[250, 180], [180, 140], [120, 98], [115, 96], [150, 120], [260, 190], [380, 290]]) pe('pointermove', ...pt(400, 300, x, y));
+    pe('pointerup', ...pt(400, 300, 380, 290));
+    record('BC-V1-02: the locked ratio survives shrinking and growing in one drag', size() === '280x182', size());
+    $('lockBtn').click();
+    $('wIn').value = '250'; $('hIn').value = '50'; $('applyBtn').click();   // as before this check
+
+    // A resize that ends far off the canvas still finishes properly.
+    $('resetBtn').click(); $('placeBtn').click();
+    $('copyAllBtn').click();
+    const [cx0, cy0] = [...pos().matchAll(/\d+/g)].map(m => +m[0]);
+    // Synthetic events cannot be captured, so check that the page asks for it.
+    let captured = 0;
+    cv.setPointerCapture = () => { captured++; };
+    pe('pointerdown', ...pt(400, 300, cx0 + 250, cy0 + 50));
+    delete cv.setPointerCapture;
+    record('BC-R1-09: a gesture captures the pointer', captured === 1, captured);
+    pe('pointermove', ...pt(400, 300, cx0 + 260, cy0 + 90));
+    pe('pointerleave', 2000, 2000);
+    pe('pointerup', 2000, 2000);
+    record('BC-R1-09: release off the canvas ends the resize', /Crop resized/.test($('toast').textContent), $('toast').textContent);
+
+    // A resize on one image keeps the crops placed on the others inside them.
+    d.querySelectorAll('.ic')[2].click();                    // img_3, 400x300
+    drag(pt(400, 300, 200, 150), pt(400, 300, 900, 900));    // into the lower-right corner
+    d.querySelectorAll('.ic')[0].click();
+    const [bx, by] = [...pos().matchAll(/\d+/g)].map(m => +m[0]);
+    const [bw, bh] = size().split('x').map(Number);
+    drag(pt(400, 300, bx + bw, by + bh), pt(400, 300, 390, 290));
+    const [w2, h2] = size().split('x').map(Number);
+    d.querySelectorAll('.ic')[2].click();
+    const [ox, oy] = [...pos().matchAll(/\d+/g)].map(m => +m[0]);
+    record('BC-R1-09: after a resize the crops on other images stay inside them',
+      w2 > bw && h2 > bh && ox + w2 === 400 && oy + h2 === 300, [bw, bh, w2, h2, ox, oy].join());
+
+    // Removing an earlier card keeps the selection.
+    d.querySelectorAll('.ic')[3].click();
+    const selected = activeName();
+    d.querySelectorAll('.ic-rm')[0].click();
+    record('BC-R1-14: removing an earlier card keeps the selected image', activeName() === selected, selected + ' -> ' + activeName());
+
+    // Export: padded images reported, crops.csv written, edits mid-export ignored.
+    // (Down to a few images: toBlob is slow under headless virtual time.)
+    while (names().length > 3) d.querySelectorAll('.ic-rm')[names().length - 1].click();
+    await add([await png('small.png', 120, 90)]);
+    await until(() => names().length === 4);
+    $('resetBtn').click();
+    $('wIn').value = '200'; $('hIn').value = '150'; $('applyBtn').click();
+    d.querySelectorAll('.ic')[0].click();
+    $('placeBtn').click(); $('copyAllBtn').click();
+    record('BC-R1-04: the small image\'s card says it will be padded', /padded/.test([...d.querySelectorAll('.ic')].at(-1).textContent));
+    blobs.length = 0;
+    $('expBtn').click();
+    $('wIn').value = '50'; $('hIn').value = '50'; $('applyBtn').click();   // during the export
+    await until(() => /Exported/.test($('toast').textContent));
+    record('BC-R1-04: the export reports padded images', /Exported 4 images — 1 padded/.test($('toast').textContent), $('toast').textContent);
+    const zip = await w.JSZip.loadAsync(await blobs.at(-1).arrayBuffer());
+    const csv = (await zip.file('crops.csv').async('string')).trim().split('\n');
+    record('BC-R1-13: crops.csv lists every file with its source and box', csv.length === 5 && /^img_2\.png,img_2\.png,\d+,\d+,200,150,3000,2000,rect,png,no,1\.2\.1$/.test(csv[1]), csv.slice(0, 3).join(' ; '));
+    record('BC-R1-14: a change during export does not alter the batch', csv.slice(1).every(l => l.split(',').slice(4, 6).join() === '200,150'), csv.at(-1));
+
+    // JPEG padding is filled with the chosen background, not black.
+    d.querySelector('.fmt-btn[data-f="jpeg"]').click();
+    $('wIn').value = '200'; $('hIn').value = '150'; $('applyBtn').click();
+    d.querySelectorAll('.ic')[3].click();
+    blobs.length = 0;
+    d.querySelectorAll('.ic-dl')[3].click();
+    await until(() => blobs.length);
+    const bmp = await w.createImageBitmap(blobs[0]);
+    const c = d.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
+    c.getContext('2d').drawImage(bmp, 0, 0);
+    const corner = c.getContext('2d').getImageData(bmp.width - 2, bmp.height - 2, 1, 1).data[0];
+    record('BC-R1-04: JPEG padding uses the background colour', corner > 240, corner);
+
+    // A browser that cannot write WebP hands back PNG: nothing may be saved as .webp.
+    d.querySelector('.fmt-btn[data-f="webp"]').click();
+    const realToBlob = w.HTMLCanvasElement.prototype.toBlob;
+    w.HTMLCanvasElement.prototype.toBlob = function (cb) { realToBlob.call(this, cb, 'image/png'); };
+    saved.length = 0;
+    d.querySelectorAll('.ic-dl')[0].click();
+    await until(() => /Failed to encode/.test($('toast').textContent) || saved.length);
+    record('BC-R1-11: PNG data is never saved under a .webp name', saved.length === 0, saved.join());
+    blobs.length = 0;
+    $('expBtn').click();
+    await until(() => /Exported/.test($('toast').textContent));
+    const badZip = await w.JSZip.loadAsync(await blobs.at(-1).arrayBuffer());
+    record('BC-R1-11: nor inside a ZIP, and the message counts the failures',
+      Object.keys(badZip.files).join() === 'crops.csv' && /failed to encode/.test($('toast').textContent), Object.keys(badZip.files).join() + ' ' + $('toast').textContent);
+    w.HTMLCanvasElement.prototype.toBlob = realToBlob;
+
+    const ihdr = depth => new w.File([new Uint8Array([137,80,78,71,13,10,26,10, 0,0,0,13, 73,72,68,82, 0,0,0,1, 0,0,0,1, depth, 0])], 'x.png', { type: 'image/png' });
+    record('BC-R1-12: 16-bit PNG is recognised', await w.is16BitPng(ihdr(16)) && !(await w.is16BitPng(ihdr(8))));
+    await add([new w.File(['II*'], 'gel.tif', { type: 'image/tiff' })]);
+    await until(() => /TIFF/.test($('toast').textContent));
+    record('BC-R1-12: a TIFF gets a useful message', /Convert it to PNG/.test($('toast').textContent), $('toast').textContent);
+
+    // Phone width: canvas gets the full width and nothing overflows sideways.
+    frame.style.width = '390px'; frame.style.height = '844px';
+    await sleep(300);
+    record('BC-R1-07: phone layout gives the canvas the full width', cv.clientWidth >= 380 && d.documentElement.scrollWidth <= 390, cv.clientWidth + ' / ' + d.documentElement.scrollWidth);
+    $('expBtn').scrollIntoView();
+    const exp = $('expBtn').getBoundingClientRect();
+    record('BC-R1-07: the export button can be scrolled into view', exp.bottom <= 844 && exp.top >= 0, exp.top);
+    record('BC-R1-07: touch drags reach the canvas', w.getComputedStyle(cv).touchAction === 'none');
+  } catch (err) {
+    record('harness crashed', false, err && err.stack || err);
+  }
+  document.title = 'DONE:' + JSON.stringify(results);
+});
+</script>
+</body></html>
